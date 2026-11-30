@@ -12,10 +12,11 @@ ORDER_STATUS_PATTERN = (
 
 
 class ListingCreate(BaseModel):
-    """Exactly one of animal_id/crop_planting_id must be given - see
+    """Exactly one of animal_id/crop_planting_id/asset_id must be given - see
     Listing's docstring in models.py."""
     animal_id: uuid.UUID | None = None
     crop_planting_id: uuid.UUID | None = None
+    asset_id: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=255)
     description: str | None = None
     pricing_type: str = Field(default="fixed", pattern=PRICING_TYPE_PATTERN)
@@ -26,8 +27,8 @@ class ListingCreate(BaseModel):
 
     @model_validator(mode="after")
     def _exactly_one_product(self) -> "ListingCreate":
-        if (self.animal_id is None) == (self.crop_planting_id is None):
-            raise ValueError("Provide exactly one of animal_id or crop_planting_id")
+        if sum(x is not None for x in (self.animal_id, self.crop_planting_id, self.asset_id)) != 1:
+            raise ValueError("Provide exactly one of animal_id, crop_planting_id or asset_id")
         return self
 
 
@@ -36,6 +37,7 @@ class ListingOut(BaseModel):
     id: uuid.UUID
     animal_id: uuid.UUID | None
     crop_planting_id: uuid.UUID | None
+    asset_id: uuid.UUID | None = None
     slug: str
     title: str
     description: str | None
@@ -123,13 +125,14 @@ class OrderItemCreate(BaseModel):
     crop-produce item, a flat price for an animal item."""
     animal_id: uuid.UUID | None = None
     crop_planting_id: uuid.UUID | None = None
+    asset_id: uuid.UUID | None = None        # an asset is always one unit, so quantity stays 1
     quantity: Decimal = Field(default=Decimal("1"), gt=0)
     price: Decimal = Field(ge=0)
 
     @model_validator(mode="after")
     def _exactly_one_product(self) -> "OrderItemCreate":
-        if (self.animal_id is None) == (self.crop_planting_id is None):
-            raise ValueError("Provide exactly one of animal_id or crop_planting_id")
+        if sum(x is not None for x in (self.animal_id, self.crop_planting_id, self.asset_id)) != 1:
+            raise ValueError("Provide exactly one of animal_id, crop_planting_id or asset_id")
         return self
 
 
@@ -146,6 +149,7 @@ class OrderItemOut(BaseModel):
     id: uuid.UUID
     animal_id: uuid.UUID | None
     crop_planting_id: uuid.UUID | None
+    asset_id: uuid.UUID | None = None
     quantity: Decimal
     price: Decimal
 

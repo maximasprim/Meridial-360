@@ -2,16 +2,25 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Beef, Check, ChevronLeft, ChevronRight, Egg, Leaf, MapPin, ShoppingCart, Sprout, Star, Wheat } from "lucide-react";
+import { Beef, Check, ChevronLeft, ChevronRight, Droplets, Egg, Hammer, Leaf, MapPin, ShoppingCart, Sprout, Star, Tractor, Warehouse, Wheat, Wrench, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { addToCart, useCart } from "@/lib/cart";
 import type { PublicListing } from "@/lib/types";
 import { cartItemFor, categoryKey, humanize, imageSrc, isFixedPrice, kes, shopPath } from "@/lib/shop-utils";
+import { assetTypeLabel } from "@/lib/taxonomy";
 
 /* ---------- category art (listings carry no photos, so we draw them) ---------- */
 
 export function iconForCategory(kind: PublicListing["listing_kind"], key: string): LucideIcon {
   const k = key.toLowerCase();
+  if (kind === "asset") {
+    if (k === "vehicles" || k === "machinery") return Tractor;
+    if (k === "water") return Droplets;
+    if (k === "power") return Zap;
+    if (k === "buildings") return Warehouse;
+    if (k === "workshop_it") return Hammer;
+    return Wrench;
+  }
   if (/chicken|poultry|hen|duck|turkey|layer|broiler|quail/.test(k)) return Egg;
   if (kind === "animal") return Beef;
   if (/maize|corn|wheat|rice|sorghum|millet|barley|oat/.test(k)) return Wheat;
@@ -22,6 +31,7 @@ export function iconForCategory(kind: PublicListing["listing_kind"], key: string
 const TONE: Record<PublicListing["listing_kind"], string> = {
   animal: "bg-gradient-to-br from-amber-50 to-orange-100 text-brass",
   crop_produce: "bg-gradient-to-br from-emerald-50 to-lime-100 text-forest",
+  asset: "bg-gradient-to-br from-stone-100 to-slate-200 text-forest",
 };
 
 export function CategoryIcon({
@@ -209,9 +219,11 @@ export function ProductCard({
   const lowStock = stock !== null && stock > 0 && stock <= 10;
   const list = view === "list";
 
-  const subtitle = isCrop
-    ? [humanize(listing.crop_type), listing.variety].filter(Boolean).join(" · ")
-    : [listing.species, listing.breed, listing.sex].filter(Boolean).join(" · ");
+  const subtitle = listing.listing_kind === "asset"
+    ? [listing.asset_type ? assetTypeLabel(listing.asset_type) : null, humanize(listing.asset_condition)].filter(Boolean).join(" · ")
+    : isCrop
+      ? [humanize(listing.crop_type), listing.variety].filter(Boolean).join(" · ")
+      : [listing.species, listing.breed, listing.sex].filter(Boolean).join(" · ");
 
   return (
     <article

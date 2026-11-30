@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { assetCategoryLabel } from "@/lib/taxonomy";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch, API_BASE } from "@/lib/api";
 import type { CartItem } from "@/lib/cart";
@@ -55,7 +56,11 @@ export const priceText = (l: PublicListing) =>
 
 /** The raw species / crop-type code a listing belongs to (used for filters). */
 export const categoryKey = (l: PublicListing) =>
-  (l.listing_kind === "animal" ? l.species : l.crop_type) ?? "other";
+  (l.listing_kind === "animal" ? l.species : l.listing_kind === "asset" ? l.asset_category : l.crop_type) ?? "other";
+
+/** How a category is written for shoppers: an asset category has its proper name, the rest are humanized. */
+export const categoryLabel = (kind: PublicListing["listing_kind"] | string, key: string) =>
+  kind === "asset" ? assetCategoryLabel(key) : humanize(key);
 
 /** Build a wa.me link from a (Kenyan-friendly) phone number. */
 export function whatsappLink(phone: string | null | undefined, text?: string): string | null {
@@ -74,7 +79,7 @@ export function cartItemFor(l: PublicListing, quantity = "1"): CartItem {
     price: l.price ?? "0",
     unit: l.unit,
     listingKind: l.listing_kind,
-    quantity: l.listing_kind === "animal" ? "1" : quantity,
+    quantity: l.listing_kind === "crop_produce" ? quantity : "1",       // an animal or an asset is always one
     maxQuantity: l.quantity_available,
   };
 }

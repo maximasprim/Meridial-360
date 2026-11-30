@@ -12,12 +12,10 @@ from app.core.database import Base, UUIDPKMixin, TimestampMixin
 # category rather than a rigid enum so a farm can log something the spec
 # didn't anticipate without a schema change - same trade-off livestock.species
 # already makes for the same reason.
-ASSET_TYPES = (
-    "tractor", "vehicle", "pump", "generator", "milking_equipment",
-    "water_system", "building", "fence", "tool", "machinery", "other",
-)
+from app.modules.assets.taxonomy import ASSET_TYPES  # noqa: E402,F401  (the list now lives in taxonomy.py)
 ASSET_CONDITIONS = ("excellent", "good", "fair", "poor", "out_of_service")
-ASSET_STATUSES = ("in_use", "in_storage", "under_maintenance", "disposed")
+ASSET_STATUSES = ("in_use", "in_storage", "under_maintenance", "for_sale", "reserved", "disposed")
+DISPOSAL_METHODS = ("sold", "scrapped", "donated", "lost")
 MAINTENANCE_TYPES = ("service", "repair", "inspection")
 
 
@@ -53,6 +51,13 @@ class Asset(Base, UUIDPKMixin, TimestampMixin):
     # pattern as employees.Employee.user_id.
     supplier_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("suppliers.id"), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when the asset is disposed of (sold, scrapped, donated, lost). book_value is what the asset was worth on that
+    # date (straight-line, see service.depreciated_value) so the gain or loss on the disposal can be shown.
+    disposed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    disposal_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    disposal_proceeds: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    disposal_book_value: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    disposal_notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     maintenance_records: Mapped[list["AssetMaintenanceRecord"]] = relationship(
         back_populates="asset", cascade="all, delete-orphan", lazy="selectin",

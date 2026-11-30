@@ -93,3 +93,28 @@ async def set_animal_target(animal_id: uuid.UUID, req: TargetIn, user: User = De
     return await service.set_animal_target(db, user.organization_id, animal_id,
                                            float(req.target_weight_kg) if req.target_weight_kg else None,
                                            **_days(req))
+
+
+class VoidIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class CorrectIn(BaseModel):
+    weight_kg: Decimal = Field(gt=0, le=2000)
+    recorded_on: date | None = None                 # only sent when the date is changed
+    reason: str | None = Field(default=None, max_length=150)
+
+
+@router.post("/animals/{animal_id}/records/{record_id}/void")
+async def void_weight(animal_id: uuid.UUID, record_id: uuid.UUID, req: VoidIn,
+                      user: User = Depends(require_permission("weights.targets")), db: AsyncSession = Depends(get_db)):
+    """Remove a wrongly entered weight (for example a test weight). It stops counting everywhere; the record is kept."""
+    return await service.void_weight(db, user.organization_id, user.id, animal_id, record_id, req.reason)
+
+
+@router.put("/animals/{animal_id}/records/{record_id}")
+async def correct_weight(animal_id: uuid.UUID, record_id: uuid.UUID, req: CorrectIn,
+                         user: User = Depends(require_permission("weights.targets")), db: AsyncSession = Depends(get_db)):
+    """Correct a weight (and optionally its date): the old value is set aside and the new one added."""
+    return await service.correct_weight(db, user.organization_id, user.id, animal_id, record_id,
+                                        req.weight_kg, req.recorded_on, req.reason)

@@ -2,9 +2,10 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-CATEGORY_PATTERN = "^(feed|medicine|vaccine|supply|equipment|consumable)$"
+from app.modules.inventory.taxonomy import CATEGORY_PATTERN, normalize_category
+
 MOVEMENT_TYPE_PATTERN = "^(purchase|sale|consumption|transfer|adjustment|wastage|return|expired|opening_balance)$"
 
 
@@ -16,6 +17,11 @@ class InventoryItemCreate(BaseModel):
     reorder_level: Decimal = Decimal("0")
     allow_negative_stock: bool = False
     notes: str | None = None
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _normalise_category(cls, v):
+        return normalize_category(v)      # 'Animal drugs', 'animal_drug' -> 'medicine'
 
 
 class InventoryItemOut(BaseModel):
@@ -81,6 +87,7 @@ class ValuationRow(BaseModel):
     reported separately rather than silently blended into the average."""
     item_id: uuid.UUID
     item_name: str
+    category: str | None = None
     unit: str
     quantity_on_hand: Decimal
     priced_quantity: Decimal

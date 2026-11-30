@@ -35,7 +35,7 @@ class PublicListingOut(BaseModel):
     description: str | None
     pricing_type: str
     price: Decimal | None
-    listing_kind: str  # "animal" | "crop_produce"
+    listing_kind: str  # "animal" | "crop_produce" | "asset"
     featured: bool
     county: str | None
     # animal-only (listing_kind == "animal")
@@ -51,6 +51,10 @@ class PublicListingOut(BaseModel):
     unit: str | None = None
     quantity_available: Decimal | None = None
     is_perennial: bool | None = None
+    # asset-only (listing_kind == "asset"): what it is and its condition - never its cost, book value or serial number
+    asset_category: str | None = None
+    asset_type: str | None = None
+    asset_condition: str | None = None
     # photos, cover first (empty when the farm hasn't uploaded any)
     images: list[PublicListingImageOut] = []
 

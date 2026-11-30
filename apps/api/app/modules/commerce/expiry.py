@@ -21,6 +21,7 @@ from app.core.config import get_settings
 from app.modules.commerce import schemas
 from app.modules.commerce.models import Listing, Order
 from app.modules.commerce.service import change_order_status
+from app.modules.assets.models import Asset
 from app.modules.livestock.models import Animal
 
 logger = logging.getLogger("app.orders")
@@ -52,6 +53,32 @@ async def _relist_animals(db: AsyncSession, order: Order, order_created_at: date
             .where(
                 Listing.organization_id == order.organization_id,
                 Listing.animal_id == item.animal_id,
+                Listing.updated_at >= order_created_at - _RELIST_TOLERANCE,
+            )
+            .order_by(Listing.updated_at.desc())
+            .limit(1)
+        )
+        listing = candidate.scalar_one_or_none()
+        if listing is not None:
+            listing.is_active = True
+    await db.commit()
+
+
+async def _relist_assets(db: AsyncSession, order: Order, order_created_at: datetime) -> None:
+    """Same as _relist_animals, for an asset whose hold expired: put the listing this order took offline back online."""
+    for item in order.items:
+        if item.asset_id is None:
+            continue
+        asset = await db.get(Asset, item.asset_id)
+        if asset is None or asset.status != "for_sale":
+            continue
+        if (await db.execute(select(Listing.id).where(Listing.asset_id == item.asset_id, Listing.is_active.is_(True)))).first() is not None:
+            continue
+        candidate = await db.execute(
+            select(Listing)
+            .where(
+                Listing.organization_id == order.organization_id,
+                Listing.asset_id == item.asset_id,
                 Listing.updated_at >= order_created_at - _RELIST_TOLERANCE,
             )
             .order_by(Listing.updated_at.desc())
@@ -104,6 +131,7 @@ async def expire_stale_guest_orders(db: AsyncSession, now: datetime | None = Non
             await db.rollback()  # already moved on (paid/cancelled elsewhere) - not an error
             continue
         await _relist_animals(db, order, created_at)
+        await _relist_assets(db, order, created_at)
         cancelled += 1
     if cancelled:
         logger.info("expired %d stale guest order(s)", cancelled)

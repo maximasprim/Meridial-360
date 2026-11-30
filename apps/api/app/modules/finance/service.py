@@ -177,6 +177,7 @@ _ACTIVITY_BY_CATEGORY = {
     "livestock_sale": "livestock", "livestock_acquisition": "livestock", "milk_sale": "dairy", "crop_sale": "crops",
     "fodder_sale": "fodder", "poultry_sale": "poultry", "egg_sale": "poultry", "fish_sale": "fish",
     "rabbit_sale": "rabbits", "training_revenue": "training", "seed": "crops", "fertilizer": "crops", "chemicals": "crops",
+    "asset_sale": "general",
 }
 
 

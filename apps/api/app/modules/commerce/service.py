@@ -13,6 +13,8 @@ from app.modules.livestock.service import get_animal
 from app.modules.livestock import schemas as livestock_schemas
 from app.modules.livestock.service import change_status as change_animal_status
 from app.modules.crops.models import CropPlanting, CropSale, HarvestRecord
+from app.modules.assets.models import Asset
+from app.modules.assets.service import apply_disposal
 from app.modules.crops.service import get_planting as get_crop_planting
 from app.modules.customers.service import get_customer
 from app.modules.commerce.models import Listing, Reservation, Order, OrderItem, OrderStatusEvent
@@ -65,6 +67,26 @@ def _generate_crop_listing_slug(planting: CropPlanting) -> str:
     raw = "-".join(parts).lower()
     slug = re.sub(r"[^a-z0-9]+", "-", raw).strip("-")
     return f"{slug}-{uuid.uuid4().hex[:6]}"
+
+
+def _generate_asset_listing_slug(asset: Asset) -> str:
+    """Same shape as the animal and crop slugs: /<type>-<name>-<asset number>-a1b2c3."""
+    import re
+    parts = [asset.asset_type, asset.name, asset.asset_number]
+    raw = "-".join(parts).lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", raw).strip("-")
+    return f"{slug}-{uuid.uuid4().hex[:6]}"
+
+
+async def _lock_asset_for_update(db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID) -> Asset:
+    """Row lock so two customers cannot buy the same asset - an asset, like an animal, is one unique item."""
+    result = await db.execute(
+        select(Asset).where(Asset.id == asset_id, Asset.organization_id == org_id).with_for_update()
+    )
+    asset = result.scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Asset {asset_id} not found")
+    return asset
 
 
 async def _lock_animal_for_update(db: AsyncSession, org_id: uuid.UUID, animal_id: uuid.UUID) -> Animal:
@@ -182,6 +204,19 @@ async def create_listing(db: AsyncSession, org_id: uuid.UUID, req: schemas.Listi
 
         listing = Listing(organization_id=org_id, slug=_generate_listing_slug(animal), **req.model_dump())
 
+    elif req.asset_id is not None:
+        from app.modules.assets.service import get_asset
+        asset = await get_asset(db, org_id, req.asset_id)
+        if asset.status != "for_sale":
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Asset must be 'for sale' to list (currently '{asset.status.replace('_', ' ')}')",
+            )
+        existing = await db.execute(select(Listing).where(Listing.asset_id == req.asset_id, Listing.is_active.is_(True)))
+        if existing.scalar_one_or_none():
+            raise HTTPException(status.HTTP_409_CONFLICT, "This asset already has an active listing")
+        listing = Listing(organization_id=org_id, slug=_generate_asset_listing_slug(asset), **req.model_dump())
+
     else:
         assert req.crop_planting_id is not None  # guaranteed by ListingCreate's XOR validator
         if not req.unit:
@@ -269,6 +304,16 @@ async def _deactivate_active_listing_for_animal(db: AsyncSession, org_id: uuid.U
         select(Listing).where(
             Listing.organization_id == org_id, Listing.animal_id == animal_id, Listing.is_active.is_(True),
         )
+    )
+    listing = result.scalar_one_or_none()
+    if listing:
+        listing.is_active = False
+
+
+async def _deactivate_active_listing_for_asset(db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID) -> None:
+    """Same rule as for an animal: an asset that is held by an order must not stay on the shop."""
+    result = await db.execute(
+        select(Listing).where(Listing.organization_id == org_id, Listing.asset_id == asset_id, Listing.is_active.is_(True))
     )
     listing = result.scalar_one_or_none()
     if listing:
@@ -382,6 +427,7 @@ async def create_order(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, 
 
     animal_items = [item for item in req.items if item.animal_id is not None]
     crop_items = [item for item in req.items if item.crop_planting_id is not None]
+    asset_items = [item for item in req.items if item.asset_id is not None]
 
     animal_ids = [item.animal_id for item in animal_items]
     if len(animal_ids) != len(set(animal_ids)):
@@ -416,6 +462,21 @@ async def create_order(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, 
             )
         locked_animals[animal_id] = animal
 
+    asset_ids = [item.asset_id for item in asset_items]
+    if len(asset_ids) != len(set(asset_ids)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Duplicate asset in the same order")
+    if any(item.quantity != 1 for item in asset_items):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "An asset is sold as a single item")
+    locked_assets: dict[uuid.UUID, Asset] = {}
+    for asset_id in sorted(asset_ids, key=str):                 # stable lock order, as for animals
+        asset = await _lock_asset_for_update(db, org_id, asset_id)
+        if asset.status != "for_sale":
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Asset {asset.asset_number} is not available for order (status: '{asset.status.replace('_', ' ')}')",
+            )
+        locked_assets[asset_id] = asset
+
     # Crop produce has no exclusive "reserved" state to check - just enough
     # available stock, checked against the lock acquired below so two
     # concurrent orders against the same planting can't both succeed on
@@ -440,7 +501,7 @@ async def create_order(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, 
 
     for item in req.items:
         db.add(OrderItem(
-            order_id=order.id, animal_id=item.animal_id, crop_planting_id=item.crop_planting_id,
+            order_id=order.id, animal_id=item.animal_id, crop_planting_id=item.crop_planting_id, asset_id=item.asset_id,
             quantity=item.quantity, price=item.price,
         ))
 
@@ -454,6 +515,10 @@ async def create_order(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, 
                 user_id,
             )
             await _deactivate_active_listing_for_animal(db, org_id, animal_id)
+
+    for asset_id, asset in locked_assets.items():
+        asset.status = "reserved"
+        await _deactivate_active_listing_for_asset(db, org_id, asset_id)
 
     # Crop listings are deliberately NOT deactivated here, unlike an animal's
     # listing above - a planting keeps selling against its remaining stock
@@ -530,7 +595,22 @@ async def change_order_status(
                 if res:
                     res.status = "completed"
 
+        # An asset in the order is now sold: record the disposal. Nothing is booked to finance here - the order's payment
+        # already books the income (finance.handlers.on_payment_succeeded), so booking it again would double it.
+        for item in order.items:
+            if item.asset_id is None:
+                continue
+            asset = await _lock_asset_for_update(db, org_id, item.asset_id)
+            if asset.status == "reserved":
+                apply_disposal(asset, method="sold", on=date.today(), proceeds=Decimal(str(item.price)), notes=f"Shop order {order.id}")
+
     elif req.status == "cancelled" and previous_status in ("pending", "payment_pending"):
+        for item in order.items:
+            if item.asset_id is None:
+                continue
+            asset = await _lock_asset_for_update(db, org_id, item.asset_id)
+            if asset.status == "reserved":
+                asset.status = "for_sale"           # released; the listing stays off until staff relist it (as for animals)
         for item in order.items:
             if item.animal_id is None:
                 continue  # crop-produce item - cancelling frees the stock automatically (see get_available_crop_quantity)

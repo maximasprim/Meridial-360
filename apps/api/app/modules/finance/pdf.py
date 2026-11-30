@@ -51,7 +51,8 @@ def render_invoice_pdf(invoice: Invoice, order: Order, customer: Customer, organ
 
     table_data = [["Item", f"Price ({organization.currency})"]]
     for item in order.items:
-        table_data.append([f"Animal {item.animal_id}", f"{item.price:,.2f}"])
+        label = f"Asset {item.asset_id}" if getattr(item, "asset_id", None) else f"Animal {item.animal_id}"
+        table_data.append([label, f"{item.price:,.2f}"])
     table_data.append(["Subtotal", f"{invoice.subtotal:,.2f}"])
     table_data.append([f"Tax", f"{invoice.tax_amount:,.2f}"])
     table_data.append(["Total", f"{invoice.total:,.2f}"])

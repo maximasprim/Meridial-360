@@ -147,7 +147,7 @@ async def valuation_report(db: AsyncSession, org_id: uuid.UUID) -> list[schemas.
         priced_qty, value = await item_valuation(db, item.id)
         avg_unit_cost = (value / priced_qty).quantize(Decimal("0.0001")) if value is not None and priced_qty > 0 else None
         rows.append(schemas.ValuationRow(
-            item_id=item.id, item_name=item.name, unit=item.unit,
+            item_id=item.id, item_name=item.name, category=item.category, unit=item.unit,
             quantity_on_hand=Decimal(total_stock).quantize(Decimal("0.01")),
             priced_quantity=Decimal(priced_qty).quantize(Decimal("0.01")),
             avg_unit_cost=avg_unit_cost,

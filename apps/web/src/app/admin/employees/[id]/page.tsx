@@ -11,7 +11,49 @@ import { Card, StatusBadge, ErrorState, Button, Input } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import { LoginAccountSelect } from "@/components/login-account-select";
 import { useLoginAccounts, LOGIN_ACCOUNTS_KEY } from "@/lib/use-login-accounts";
-import type { EmployeeDetail, WorkShift } from "@/lib/types";
+import { ProfileSection, type FieldDef } from "@/components/employees/profile-section";
+import { ContactsPanel } from "@/components/employees/contacts-panel";
+import { DocumentsPanel, daysUntil } from "@/components/employees/documents-panel";
+import type { Employee, EmployeeDetail, WorkShift } from "@/lib/types";
+
+const opt = (...values: string[]) => values.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) }));
+const kes = (v: unknown) => (v === null || v === undefined || v === "" ? null : `KES ${Number(v).toLocaleString()}`);
+
+// What each block of the profile holds. `reports_to_id` gets its choices (the other employees) when the page renders.
+const PERSONAL: FieldDef[] = [
+  { name: "date_of_birth", label: "Date of birth", type: "date" },
+  { name: "gender", label: "Gender", type: "select", options: opt("male", "female", "other") },
+  { name: "marital_status", label: "Marital status", type: "select", options: opt("single", "married", "divorced", "widowed") },
+  { name: "nationality", label: "Nationality", placeholder: "Kenyan" },
+  { name: "blood_group", label: "Blood group", placeholder: "O+" },
+  { name: "education_level", label: "Education level", placeholder: "KCSE, Diploma, Degree…" },
+  { name: "skills", label: "Skills & experience", type: "textarea", wide: true },
+];
+const CONTACT: FieldDef[] = [
+  { name: "phone", label: "Phone" },
+  { name: "alternative_phone", label: "Alternative phone" },
+  { name: "email", label: "Email" },
+  { name: "county", label: "County" },
+  { name: "residential_address", label: "Home address", wide: true },
+  { name: "postal_address", label: "Postal address", wide: true },
+];
+const IDENTIFICATION: FieldDef[] = [
+  { name: "national_id_number", label: "National ID number" },
+  { name: "passport_number", label: "Passport number" },
+  { name: "tax_pin", label: "Tax PIN (KRA)" },
+  { name: "social_security_number", label: "Social security number (NSSF)" },
+  { name: "health_insurance_number", label: "Health insurance number (SHA / NHIF)", wide: true },
+];
+const PAY: FieldDef[] = [
+  { name: "basic_pay", label: "Basic pay (KES)", type: "number", display: (r) => kes(r.basic_pay) },
+  { name: "pay_frequency", label: "Paid", type: "select", options: opt("daily", "weekly", "monthly") },
+  { name: "payment_method", label: "Payment method", type: "select", options: [{ value: "cash", label: "Cash" }, { value: "bank", label: "Bank transfer" }, { value: "mobile_money", label: "Mobile money" }] },
+  { name: "mobile_money_number", label: "Mobile money number" },
+  { name: "bank_name", label: "Bank" },
+  { name: "bank_branch", label: "Branch" },
+  { name: "bank_account_name", label: "Account name" },
+  { name: "bank_account_number", label: "Account number" },
+];
 
 const STATUS_TRANSITIONS: Record<string, string[]> = {
   active: ["on_leave", "suspended", "terminated"],
@@ -43,6 +85,10 @@ export default function EmployeeDetailPage() {
   });
 
   const accountsQuery = useLoginAccounts(can("employees.manage"));
+  const colleaguesQuery = useQuery<Employee[]>({
+    queryKey: ["employees"],
+    queryFn: () => apiFetch<Employee[]>("/api/v1/employees"),
+  });
 
   const linkAccount = useMutation({
     mutationFn: (userId: string | null) =>
@@ -108,6 +154,23 @@ export default function EmployeeDetailPage() {
   const accounts = accountsQuery.data ?? [];
   const linkedAccount = accounts.find((a) => a.id === employee.user_id);
   const selectedAccount = pickedAccount ?? employee.user_id ?? "";
+  const canEdit = can("employees.manage");
+  const record = employee as unknown as Record<string, unknown>;
+  const employment: FieldDef[] = [
+    { name: "job_title", label: "Job title" },
+    { name: "department", label: "Department" },
+    { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "casual", "contract") },
+    { name: "hire_date", label: "Hire date", type: "date" },
+    { name: "probation_end_date", label: "Probation ends", type: "date" },
+    { name: "contract_end_date", label: "Contract ends", type: "date" },
+    {
+      name: "reports_to_id", label: "Reports to", type: "select", wide: true,
+      options: (colleaguesQuery.data ?? []).filter((c) => c.id !== employee.id).map((c) => ({ value: c.id, label: `${c.full_name} (${c.employee_number})` })),
+      display: (r) => (r.reports_to_name as string | null) ?? null,
+    },
+  ];
+  const attention = (employee.documents ?? []).filter((d) => { const n = daysUntil(d.expiry_date); return n !== null && n <= 30; });
+  const completeness = employee.profile_completeness ?? 0;
   const leftButStillActive =
     !!linkedAccount?.is_active && (employee.employment_status === "terminated" || employee.employment_status === "suspended");
 
@@ -141,6 +204,25 @@ export default function EmployeeDetailPage() {
         </div>
       )}
       {statusError && <div className="mb-4"><ErrorState message={statusError} /></div>}
+
+      {attention.length > 0 && (
+        <div className="mb-4 rounded-md border border-clay/40 bg-clay/5 px-3 py-2 text-sm text-clay">
+          {attention.length === 1 ? "A document needs attention" : `${attention.length} documents need attention`}:{" "}
+          {attention.map((d) => d.title).join(", ")} - expired or expiring within 30 days. See Documents below.
+        </div>
+      )}
+
+      <div className="mb-4 rounded-lg border border-hairline bg-white/60 px-4 py-3">
+        <div className="flex items-center justify-between text-sm">
+          <span className="font-medium text-ink">Profile {completeness}% complete</span>
+          {completeness < 100 && (employee.profile_missing?.length ?? 0) > 0 && (
+            <span className="text-xs text-muted">Still missing: {employee.profile_missing!.join(", ")}</span>
+          )}
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-hairline/60" role="progressbar" aria-valuenow={completeness} aria-valuemin={0} aria-valuemax={100} aria-label="Profile completeness">
+          <div className="h-full rounded-full bg-forest transition-all" style={{ width: `${completeness}%` }} />
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="md:col-span-2">
@@ -193,6 +275,14 @@ export default function EmployeeDetailPage() {
             </form>
           )}
         </Card>
+
+        <ProfileSection title="Personal details" fields={PERSONAL} record={record} employeeId={employee.id} canEdit={canEdit} />
+        <ProfileSection title="Contact & address" fields={CONTACT} record={record} employeeId={employee.id} canEdit={canEdit} />
+        <ProfileSection title="Identification & statutory" hint="Numbers needed for tax, social security and health cover." fields={IDENTIFICATION} record={record} employeeId={employee.id} canEdit={canEdit} />
+        <ProfileSection title="Employment details" fields={employment} record={record} employeeId={employee.id} canEdit={canEdit} />
+        <ProfileSection title="Pay & payment details" hint="Reference details for paying this person. Payroll itself is not run here." fields={PAY} record={record} employeeId={employee.id} canEdit={canEdit} />
+        <ContactsPanel employeeId={employee.id} contacts={employee.contacts ?? []} canEdit={canEdit} />
+        <DocumentsPanel employeeId={employee.id} documents={employee.documents ?? []} canEdit={canEdit} />
 
         <Card>
           <h2 className="mb-3 font-display text-lg text-forest">Status history</h2>

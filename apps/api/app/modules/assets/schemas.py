@@ -2,11 +2,13 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ASSET_TYPE_PATTERN = "^(tractor|vehicle|pump|generator|milking_equipment|water_system|building|fence|tool|machinery|other)$"
+from app.modules.assets.taxonomy import ASSET_TYPE_PATTERN
+
 ASSET_CONDITION_PATTERN = "^(excellent|good|fair|poor|out_of_service)$"
-ASSET_STATUS_PATTERN = "^(in_use|in_storage|under_maintenance|disposed)$"
+ASSET_STATUS_PATTERN = "^(in_use|in_storage|under_maintenance|for_sale|disposed)$"   # "reserved" is set by a shop order, never by hand
+DISPOSAL_METHOD_PATTERN = "^(sold|scrapped|donated|lost)$"
 MAINTENANCE_TYPE_PATTERN = "^(service|repair|inspection)$"
 
 
@@ -40,6 +42,23 @@ class AssetUpdate(BaseModel):
     notes: str | None = None
 
 
+class AssetDispose(BaseModel):
+    """Retire an asset. A sale needs the price it sold for; the other ways of disposing of one have no proceeds."""
+    method: str = Field(pattern=DISPOSAL_METHOD_PATTERN)
+    disposed_on: date | None = None            # defaults to today
+    proceeds: Decimal | None = Field(default=None, ge=0)
+    notes: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _proceeds_only_for_a_sale(self) -> "AssetDispose":
+        if self.method == "sold":
+            if self.proceeds is None or self.proceeds <= 0:
+                raise ValueError("Enter the price the asset sold for")
+        elif self.proceeds not in (None, 0):
+            raise ValueError("Only a sale has proceeds")
+        return self
+
+
 class MaintenanceRecordCreate(BaseModel):
     maintenance_type: str = Field(pattern=MAINTENANCE_TYPE_PATTERN)
     maintenance_date: date
@@ -68,6 +87,7 @@ class AssetOut(BaseModel):
     asset_number: str
     name: str
     asset_type: str
+    category: str = "other_assets"      # derived from asset_type (see taxonomy.py)
     serial_number: str | None
     status: str
     condition: str
@@ -83,6 +103,12 @@ class AssetOut(BaseModel):
     created_at: datetime
     current_value: Decimal | None  # spec §15 "depreciation" - derived, see service.depreciated_value
     total_maintenance_cost: Decimal  # spec §15 "repair costs" rolled up
+    disposed_on: date | None = None
+    disposal_method: str | None = None
+    disposal_proceeds: Decimal | None = None
+    disposal_book_value: Decimal | None = None
+    disposal_gain_loss: Decimal | None = None   # proceeds - book value on the day (a loss is negative)
+    disposal_notes: str | None = None
 
 
 class AssetDetailOut(AssetOut):

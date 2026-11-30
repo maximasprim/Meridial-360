@@ -254,6 +254,7 @@ export interface Listing {
   id: string;
   animal_id: string | null;
   crop_planting_id: string | null;
+  asset_id?: string | null;
   slug: string;
   title: string;
   description: string | null;
@@ -304,6 +305,7 @@ export interface OrderItem {
   id: string;
   animal_id: string | null;
   crop_planting_id: string | null;
+  asset_id?: string | null;
   quantity: string;
   price: string;
 }
@@ -454,7 +456,7 @@ export interface PublicListing {
   description: string | null;
   pricing_type: string;
   price: string | null;
-  listing_kind: "animal" | "crop_produce";
+  listing_kind: "animal" | "crop_produce" | "asset";
   featured: boolean;
   county: string | null;
   // animal-only (listing_kind === "animal")
@@ -470,6 +472,10 @@ export interface PublicListing {
   unit: string | null;
   quantity_available: string | null;
   is_perennial: boolean | null;
+  // asset-only (listing_kind === "asset"): never the asset's cost, value or serial number
+  asset_category?: string | null;
+  asset_type?: string | null;
+  asset_condition?: string | null;
   // photos, cover first; empty/absent when the farm has not uploaded any
   images?: { id: string; url?: string | null; thumb_url?: string | null }[];
 }
@@ -608,8 +614,71 @@ export interface Employee {
   created_at: string;
 }
 
-export interface EmployeeDetail extends Employee {
+export interface EmployeeContact {
+  id: string;
+  employee_id: string;
+  contact_type: string;            // next_of_kin | emergency_contact | dependant
+  full_name: string;
+  relationship: string | null;
+  phone: string | null;
+  alternative_phone: string | null;
+  email: string | null;
+  address: string | null;
+  national_id_number: string | null;
+  date_of_birth: string | null;
+  is_primary: boolean;
+  notes: string | null;
+}
+
+export interface EmployeeDocument {
+  id: string;
+  employee_id: string;
+  document_type: string;
+  title: string;
+  document_number: string | null;
+  issue_date: string | null;
+  expiry_date: string | null;
+  notes: string | null;
+}
+
+/** Bio-data held on the full employee record (not sent in the list view). */
+export interface EmployeeProfile {
+  date_of_birth?: string | null;
+  gender?: string | null;
+  marital_status?: string | null;
+  nationality?: string | null;
+  blood_group?: string | null;
+  education_level?: string | null;
+  skills?: string | null;
+  national_id_number?: string | null;
+  passport_number?: string | null;
+  tax_pin?: string | null;
+  social_security_number?: string | null;
+  health_insurance_number?: string | null;
+  alternative_phone?: string | null;
+  residential_address?: string | null;
+  postal_address?: string | null;
+  county?: string | null;
+  probation_end_date?: string | null;
+  contract_end_date?: string | null;
+  reports_to_id?: string | null;
+  basic_pay?: string | null;
+  pay_frequency?: string | null;
+  payment_method?: string | null;
+  bank_name?: string | null;
+  bank_branch?: string | null;
+  bank_account_name?: string | null;
+  bank_account_number?: string | null;
+  mobile_money_number?: string | null;
+}
+
+export interface EmployeeDetail extends Employee, EmployeeProfile {
   status_history: EmployeeStatusEvent[];
+  contacts?: EmployeeContact[];
+  documents?: EmployeeDocument[];
+  reports_to_name?: string | null;
+  profile_completeness?: number;
+  profile_missing?: string[];
 }
 
 export interface WorkShift {
@@ -641,6 +710,13 @@ export interface Asset {
   asset_number: string;
   name: string;
   asset_type: string;
+  category?: string;
+  disposed_on?: string | null;
+  disposal_method?: string | null;
+  disposal_proceeds?: string | null;
+  disposal_book_value?: string | null;
+  disposal_gain_loss?: string | null;
+  disposal_notes?: string | null;
   serial_number: string | null;
   status: string;
   condition: string;
@@ -729,6 +805,7 @@ export interface BulkImportResult {
 export interface ValuationRow {
   item_id: string;
   item_name: string;
+  category?: string | null;
   unit: string;
   quantity_on_hand: string;
   priced_quantity: string;

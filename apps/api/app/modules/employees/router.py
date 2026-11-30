@@ -71,6 +71,70 @@ async def update_employment_status(
     return await service.update_employment_status(db, user.organization_id, employee_id, user.id, req)
 
 
+@router.post("/{employee_id}/contacts", response_model=schemas.ContactOut, status_code=201)
+async def add_contact(
+    employee_id: uuid.UUID,
+    req: schemas.ContactCreate,
+    user: User = Depends(require_permission("employees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Add a next of kin, emergency contact or dependant."""
+    return await service.add_contact(db, user.organization_id, employee_id, req)
+
+
+@router.patch("/{employee_id}/contacts/{contact_id}", response_model=schemas.ContactOut)
+async def update_contact(
+    employee_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    req: schemas.ContactUpdate,
+    user: User = Depends(require_permission("employees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.update_contact(db, user.organization_id, employee_id, contact_id, req)
+
+
+@router.delete("/{employee_id}/contacts/{contact_id}", status_code=204)
+async def delete_contact(
+    employee_id: uuid.UUID,
+    contact_id: uuid.UUID,
+    user: User = Depends(require_permission("employees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.delete_contact(db, user.organization_id, employee_id, contact_id)
+
+
+@router.post("/{employee_id}/documents", response_model=schemas.DocumentOut, status_code=201)
+async def add_document(
+    employee_id: uuid.UUID,
+    req: schemas.DocumentCreate,
+    user: User = Depends(require_permission("employees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Record a document (contract, ID, certificate, licence, permit) and when it expires."""
+    return await service.add_document(db, user.organization_id, employee_id, req)
+
+
+@router.patch("/{employee_id}/documents/{document_id}", response_model=schemas.DocumentOut)
+async def update_document(
+    employee_id: uuid.UUID,
+    document_id: uuid.UUID,
+    req: schemas.DocumentUpdate,
+    user: User = Depends(require_permission("employees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.update_document(db, user.organization_id, employee_id, document_id, req)
+
+
+@router.delete("/{employee_id}/documents/{document_id}", status_code=204)
+async def delete_document(
+    employee_id: uuid.UUID,
+    document_id: uuid.UUID,
+    user: User = Depends(require_permission("employees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.delete_document(db, user.organization_id, employee_id, document_id)
+
+
 @router.get("/{employee_id}/shifts", response_model=list[schemas.WorkShiftOut])
 async def list_shifts(
     employee_id: uuid.UUID,

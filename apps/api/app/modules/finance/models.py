@@ -16,6 +16,7 @@ TRANSACTION_CATEGORIES = (
     # added with the sub-farm / activity reporting work
     "crop_sale", "fodder_sale", "poultry_sale", "egg_sale", "fish_sale", "rabbit_sale", "training_revenue",
     "seed", "fertilizer", "chemicals", "fuel", "lease", "insurance",
+    "asset_sale",           # proceeds from selling an asset (shop order or a direct sale)
 )
 ACTIVITIES = ("livestock", "feedlot", "dairy", "crops", "fodder", "poultry", "fish", "rabbits", "training", "general")
 

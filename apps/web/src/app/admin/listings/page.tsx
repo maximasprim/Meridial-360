@@ -8,7 +8,8 @@ import { Card, Button, Input, Select, Textarea, Modal, ErrorState, EmptyState, T
 import { ListingPhotos } from "@/components/listing-photos";
 import { ApiError, apiFetch, apiFetchAll } from "@/lib/api";
 import { listingImageUrl } from "@/lib/shop-utils";
-import type { Listing, Animal, CropPlanting } from "@/lib/types";
+import type { Listing, Animal, Asset, CropPlanting } from "@/lib/types";
+import { assetTypeLabel } from "@/lib/taxonomy";
 
 const PRICING_TYPES = ["fixed", "negotiable", "price_on_request"] as const;
 
@@ -35,6 +36,12 @@ export default function ListingsPage() {
     queryFn: () => apiFetchAll<Animal>("/api/v1/livestock?status=for_sale"),
     enabled: modalOpen,
   });
+  // Only assets marked "for sale" can be listed (put an asset up for sale from its own page first).
+  const forSaleAssetsQuery = useQuery<Asset[]>({
+    queryKey: ["assets", "for_sale"],
+    queryFn: () => apiFetch<Asset[]>("/api/v1/assets?status=for_sale"),
+    enabled: modalOpen,
+  });
   // Any planting can be a listing candidate - the backend itself checks for
   // harvested stock > 0 at creation time (a planting still "growing" simply
   // won't have any yet), so this fetches broadly rather than pre-filtering
@@ -49,6 +56,7 @@ export default function ListingsPage() {
     mutationFn: (body: {
       animal_id?: string;
       crop_planting_id?: string;
+      asset_id?: string;
       title: string;
       description?: string;
       pricing_type: string;
@@ -126,7 +134,7 @@ export default function ListingsPage() {
                   ? `KES ${Number(listing.price).toLocaleString()}${listing.unit ? ` / ${listing.unit}` : ""}`
                   : listing.pricing_type.replace(/_/g, " ")}
               </p>
-              <span className="text-xs text-muted">{listing.crop_planting_id ? "Crop produce" : "Animal"}</span>
+              <span className="text-xs text-muted">{listing.asset_id ? "Asset" : listing.crop_planting_id ? "Crop produce" : "Animal"}</span>
               {lowStockByListingId.has(listing.id) && (
                 <span className="rounded-full border border-clay/30 bg-clay/10 px-2 py-0.5 text-xs text-clay">
                   Low stock: {lowStockByListingId.get(listing.id)!.available} {lowStockByListingId.get(listing.id)!.unit} left
@@ -164,6 +172,7 @@ export default function ListingsPage() {
           pending={create.isPending}
           animals={forSaleAnimalsQuery.data ?? []}
           plantings={plantingsQuery.data ?? []}
+          assets={forSaleAssetsQuery.data ?? []}
           onSubmit={(body) => create.mutate(body)}
         />
       </Modal>
@@ -191,10 +200,12 @@ function ListingForm({
   pending,
   animals,
   plantings,
+  assets,
 }: {
   onSubmit: (body: {
     animal_id?: string;
     crop_planting_id?: string;
+    asset_id?: string;
     title: string;
     description?: string;
     pricing_type: string;
@@ -207,9 +218,11 @@ function ListingForm({
   pending: boolean;
   animals: Animal[];
   plantings: CropPlanting[];
+  assets: Asset[];
 }) {
-  const [productType, setProductType] = useState<"animal" | "crop">("animal");
+  const [productType, setProductType] = useState<"animal" | "crop" | "asset">("animal");
   const [animalId, setAnimalId] = useState("");
+  const [assetId, setAssetId] = useState("");
   const [plantingId, setPlantingId] = useState("");
   const [unit, setUnit] = useState("");
   const [lowStockThreshold, setLowStockThreshold] = useState("");
@@ -219,7 +232,7 @@ function ListingForm({
   const [price, setPrice] = useState("");
   const [featured, setFeatured] = useState(false);
 
-  const canSubmit = productType === "animal" ? !!animalId : !!plantingId && !!unit;
+  const canSubmit = productType === "animal" ? !!animalId : productType === "asset" ? !!assetId : !!plantingId && !!unit;
 
   return (
     <form
@@ -228,6 +241,7 @@ function ListingForm({
         onSubmit({
           animal_id: productType === "animal" ? animalId : undefined,
           crop_planting_id: productType === "crop" ? plantingId : undefined,
+          asset_id: productType === "asset" ? assetId : undefined,
           unit: productType === "crop" ? unit : undefined,
           low_stock_threshold: productType === "crop" && lowStockThreshold ? lowStockThreshold : undefined,
           title,
@@ -256,9 +270,36 @@ function ListingForm({
         >
           Crop produce
         </button>
+        <button
+          type="button"
+          onClick={() => setProductType("asset")}
+          className={`flex-1 rounded px-3 py-1 ${productType === "asset" ? "bg-forest text-paper" : "text-muted"}`}
+        >
+          Asset
+        </button>
       </div>
 
-      {productType === "animal" ? (
+      {productType === "asset" ? (
+        assets.length === 0 ? (
+          <p className="rounded-md border border-hairline bg-paper px-3 py-2 text-sm text-muted">
+            No assets are currently marked for sale. Open an asset and choose &quot;Put up for sale&quot; first.
+          </p>
+        ) : (
+          <Select
+            id="listing-asset" label="Asset" required value={assetId}
+            onChange={(e) => {
+              setAssetId(e.target.value);
+              const picked = assets.find((a) => a.id === e.target.value);
+              if (picked && !title) setTitle(picked.name);          // a sensible starting title
+            }}
+          >
+            <option value="">Select an asset…</option>
+            {assets.map((a) => (
+              <option key={a.id} value={a.id}>{a.asset_number} - {a.name} ({assetTypeLabel(a.asset_type)})</option>
+            ))}
+          </Select>
+        )
+      ) : productType === "animal" ? (
         animals.length === 0 ? (
           <p className="rounded-md border border-hairline bg-paper px-3 py-2 text-sm text-muted">
             No animals are currently marked <code>for_sale</code>. Change an animal&apos;s status first.

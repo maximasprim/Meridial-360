@@ -8,6 +8,7 @@ import { Can } from "@/components/can";
 import { Card, Button, Input, Select, Modal, ErrorState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { InventoryItem, StockMovement } from "@/lib/types";
+import { inventoryCategoryLabel } from "@/lib/taxonomy";
 
 const MOVEMENT_TYPES = [
   "purchase", "sale", "consumption", "transfer", "adjustment",
@@ -49,8 +50,8 @@ export default function InventoryItemDetailPage() {
         <div className="mb-6 flex items-start justify-between">
           <div>
             <h1 className="font-display text-2xl text-forest">{item.name}</h1>
-            <p className="text-sm capitalize text-muted">
-              {item.category} · reorder at {item.reorder_level} {item.unit}
+            <p className="text-sm text-muted">
+              {inventoryCategoryLabel(item.category)} · reorder at {item.reorder_level} {item.unit}
             </p>
           </div>
           <div className="text-right">

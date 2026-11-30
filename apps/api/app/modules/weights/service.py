@@ -1,7 +1,7 @@
 """Weights report: reads animals, their weighings and their targets, and hands them to logic.py."""
 import uuid
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
@@ -12,7 +12,8 @@ from app.core.config import get_settings
 from app.modules.cycles.deps import CycleSel, cond
 from app.modules.feedlot import metrics as feedlot_metrics
 from app.modules.feedlot.models import FeedlotAnimal, IntakeBatch
-from app.modules.livestock.models import Animal, WeightRecord, live_weights
+from app.modules.feedlot.worksheet_align import IMPORT_NOTE
+from app.modules.livestock.models import Animal, WeightRecord, WeightVoid, live_weights
 from app.modules.weights import logic
 
 LIVE_STATUSES = ("active", "for_sale", "quarantined")   # animals still on the farm and not yet sold or lost
@@ -231,6 +232,9 @@ async def animal_detail(db: AsyncSession, org_id: uuid.UUID, animal_id: uuid.UUI
     series = logic.intervals(pts)
     first = {"date": pts[0][0].isoformat(), "weight_kg": round(pts[0][1], 2), "change_kg": None, "days": None, "adg": None, "band": None} if pts else None
     all_series = ([first] if first else []) + series
+    record_ids = await _record_ids_by_day(db, animal_id)       # lets the table edit or remove exactly that weight
+    for item in all_series:
+        item["record_id"] = record_ids.get(item["date"])
     # batch-mates' average on the dates this animal was weighed (only dates where at least one other animal was weighed)
     batch_avg = []
     if b is not None:
@@ -253,6 +257,95 @@ async def animal_detail(db: AsyncSession, org_id: uuid.UUID, animal_id: uuid.UUI
                 {"date": info["deadline"], "weight_kg": info["target_kg"]}]
     return {"animal": info, "series": all_series, "batch_avg": batch_avg, "projection": projection, "plan": plan,
             "thresholds": logic.THRESHOLDS}
+
+
+async def _record_ids_by_day(db: AsyncSession, animal_id: uuid.UUID) -> dict[str, str]:
+    """Local weigh date -> id of the record the report uses for that day (the last one entered, the same rule as
+    logic.daily_points), so a row in the weights table can point at exactly one weight record."""
+    q = (select(WeightRecord.id, WeightRecord.recorded_at)
+         .where(WeightRecord.animal_id == animal_id, live_weights())
+         .order_by(WeightRecord.recorded_at, WeightRecord.created_at))
+    return {_local_date(at).isoformat(): str(rid) for rid, at in (await db.execute(q)).all()}
+
+
+async def _live_record(db: AsyncSession, org_id: uuid.UUID, animal_id: uuid.UUID, record_id: uuid.UUID):
+    """The animal (it must belong to the organisation) and one of its weight records that has not been removed.
+    A weight in a closed production cycle cannot be changed, as with recording weights."""
+    animal = (await db.execute(select(Animal).where(Animal.id == animal_id, Animal.organization_id == org_id))).scalar_one_or_none()
+    if not animal:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Animal not found")
+    rec = (await db.execute(select(WeightRecord).where(WeightRecord.id == record_id, WeightRecord.animal_id == animal_id))).scalar_one_or_none()
+    if not rec:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Weight not found")
+    if (await db.execute(select(WeightVoid.id).where(WeightVoid.weight_record_id == rec.id))).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "This weight has already been removed")
+    from app.modules.feedlot.service import _closed_cycle_names
+    closed = await _closed_cycle_names(db, org_id, [animal.id])
+    if animal.id in closed:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Production cycle '{closed[animal.id]}' is closed; reopen it to change weights")
+    return animal, rec
+
+
+async def _refresh_current_weight(db: AsyncSession, animal: Animal) -> None:
+    """After a weight is removed or corrected, the animal's current weight is its latest weight that still counts."""
+    await db.flush()
+    latest = (await db.execute(
+        select(WeightRecord.weight_kg).where(WeightRecord.animal_id == animal.id, live_weights())
+        .order_by(WeightRecord.recorded_at.desc(), WeightRecord.created_at.desc()).limit(1))).scalar_one_or_none()
+    if latest is not None and (animal.status in LIVE_STATUSES or animal.current_weight is None):
+        animal.current_weight = latest
+
+
+def _kg_text(x) -> str:
+    return f"{float(x):g}"
+
+
+async def void_weight(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, animal_id: uuid.UUID,
+                      record_id: uuid.UUID, reason: str | None) -> dict:
+    """Remove a wrongly entered weight (for example a test weight). weight_records is append-only, so the record is
+    set aside in weight_voids - the same mechanism the worksheet corrections use - and every report skips it."""
+    from app.modules.livestock import service as livestock_service
+    animal, rec = await _live_record(db, org_id, animal_id, record_id)
+    why = (reason or "").strip()[:200] or "Removed in error"
+    day = _local_date(rec.recorded_at)
+    db.add(WeightVoid(organization_id=org_id, weight_record_id=rec.id, reason=why, voided_by=user_id))
+    await livestock_service.record_external_event(
+        db, animal.id, "weight_voided", recorded_by=user_id,
+        data={"weight_kg": _kg_text(rec.weight_kg), "recorded_on": day.isoformat(), "reason": why,
+              "imported": rec.notes == IMPORT_NOTE})
+    await _refresh_current_weight(db, animal)
+    await db.commit()
+    return {"animal_id": str(animal.id), "removed": {"date": day.isoformat(), "weight_kg": float(rec.weight_kg)},
+            "current_weight": float(animal.current_weight) if animal.current_weight is not None else None}
+
+
+async def correct_weight(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, animal_id: uuid.UUID,
+                         record_id: uuid.UUID, weight_kg, recorded_on: date | None, reason: str | None) -> dict:
+    """Change a weight (and optionally its date): the old record is set aside and the corrected value is added as a
+    new record, so the history still shows what was entered first."""
+    from app.modules.livestock import service as livestock_service
+    animal, rec = await _live_record(db, org_id, animal_id, record_id)
+    old_day = _local_date(rec.recorded_at)
+    new_day = recorded_on or old_day
+    if new_day > today_local():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The date cannot be in the future")
+    if abs(float(weight_kg) - float(rec.weight_kg)) < 0.005 and new_day == old_day:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    why = (reason or "").strip()[:150]
+    note = f"Corrected from {_kg_text(rec.weight_kg)} kg on {old_day.isoformat()}" + (f": {why}" if why else "")
+    db.add(WeightVoid(organization_id=org_id, weight_record_id=rec.id, reason=note[:255], voided_by=user_id))
+    await livestock_service.record_external_event(
+        db, animal.id, "weight_voided", recorded_by=user_id,
+        data={"weight_kg": _kg_text(rec.weight_kg), "recorded_on": old_day.isoformat(), "reason": note, "imported": rec.notes == IMPORT_NOTE})
+    at = rec.recorded_at if new_day == old_day else datetime.combine(new_day, time(12, 0), tzinfo=timezone.utc)
+    db.add(WeightRecord(animal_id=animal.id, weight_kg=weight_kg, recorded_at=at, recorded_by=user_id, notes="Corrected weight"))
+    await livestock_service.record_external_event(
+        db, animal.id, "weighed", recorded_by=user_id, event_at=at,
+        data={"weight_kg": _kg_text(weight_kg), "corrected": True})
+    await _refresh_current_weight(db, animal)
+    await db.commit()
+    return {"animal_id": str(animal.id), "date": new_day.isoformat(), "weight_kg": float(weight_kg),
+            "current_weight": float(animal.current_weight) if animal.current_weight is not None else None}
 
 
 _UNSET = object()

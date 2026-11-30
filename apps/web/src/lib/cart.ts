@@ -12,8 +12,8 @@ export interface CartItem {
   title: string;
   price: string; // per-unit for crop produce, flat for an animal
   unit: string | null;
-  listingKind: "animal" | "crop_produce";
-  quantity: string; // always "1" for an animal item - editable for crop produce
+  listingKind: "animal" | "crop_produce" | "asset";
+  quantity: string; // always "1" for an animal or an asset - editable for crop produce - editable for crop produce
   maxQuantity: string | null; // quantity_available snapshot at add-time, just a soft UI cap
 }
 

@@ -18,6 +18,8 @@ from app.modules.livestock.models import Animal
 from app.modules.livestock.photo import AnimalPhoto
 from app.modules.cms.models import FarmProfile
 from app.modules.crops.models import CropPlanting
+from app.modules.assets.models import Asset
+from app.modules.assets.taxonomy import category_for
 from app.modules.farm.models import Farm
 from app.modules.customers.service import find_or_create_by_contact
 from app.modules.cms import service as cms_service
@@ -82,12 +84,25 @@ async def _public_listing_from_crop(
     )
 
 
+def _public_listing_from_asset(
+    listing: Listing, asset: Asset, county: str | None, image_refs: list[ImageRef] | None = None,
+) -> schemas.PublicListingOut:
+    return schemas.PublicListingOut(
+        slug=listing.slug, title=listing.title, description=listing.description,
+        pricing_type=listing.pricing_type, price=listing.price, listing_kind="asset",
+        featured=listing.featured, county=county,
+        asset_category=category_for(asset.asset_type), asset_type=asset.asset_type, asset_condition=asset.condition,
+        images=_image_refs(image_refs),
+    )
+
+
 async def list_public_listings(
     db: AsyncSession, org_id: uuid.UUID, species: str | None = None, crop_type: str | None = None,
 ) -> list[schemas.PublicListingOut]:
     results: list[schemas.PublicListingOut] = []
     animal_rows: list = []
     crop_rows: list = []
+    asset_rows: list = []
 
     # crop_type being set means the shopper is specifically browsing crop
     # produce - skip the animal query entirely rather than returning an
@@ -115,8 +130,18 @@ async def list_public_listings(
             crop_query = crop_query.where(CropPlanting.crop_type == crop_type)
         crop_rows = (await db.execute(crop_query)).all()
 
+    # Assets (a tractor, a pump...) have no species or crop type, so they only appear when the shopper is not filtering by one.
+    if not species and not crop_type:
+        asset_query = (
+            select(Listing, Asset, Farm.county)
+            .join(Asset, Asset.id == Listing.asset_id)
+            .outerjoin(Farm, Farm.id == Asset.assigned_farm_id)
+            .where(Listing.organization_id == org_id, Listing.is_active.is_(True))
+        )
+        asset_rows = (await db.execute(asset_query)).all()
+
     # One batched query for every listing's photos (no per-listing round trip).
-    images = await image_refs_by_listing(db, [row[0].id for row in animal_rows] + [row[0].id for row in crop_rows])
+    images = await image_refs_by_listing(db, [row[0].id for row in animal_rows] + [row[0].id for row in crop_rows] + [row[0].id for row in asset_rows])
 
     results.extend(
         _public_listing_from_animal(listing, animal, county, images.get(listing.id))
@@ -124,6 +149,8 @@ async def list_public_listings(
     )
     for listing, planting, county in crop_rows:
         results.append(await _public_listing_from_crop(db, listing, planting, county, images.get(listing.id)))
+
+    results.extend(_public_listing_from_asset(listing, asset, county, images.get(listing.id)) for listing, asset, county in asset_rows)
 
     results.sort(key=lambda r: r.featured, reverse=True)  # created_at ordering is already per-kind from the DB;
     return results                                        # featured-first is the one cross-kind guarantee that matters
@@ -153,6 +180,18 @@ async def get_public_listing_by_slug(db: AsyncSession, org_id: uuid.UUID, slug: 
         listing, planting, county = row
         images = await image_refs_by_listing(db, [listing.id])
         return await _public_listing_from_crop(db, listing, planting, county, images.get(listing.id))
+
+    asset_query = (
+        select(Listing, Asset, Farm.county)
+        .join(Asset, Asset.id == Listing.asset_id)
+        .outerjoin(Farm, Farm.id == Asset.assigned_farm_id)
+        .where(Listing.organization_id == org_id, Listing.is_active.is_(True), Listing.slug == slug)
+    )
+    row = (await db.execute(asset_query)).first()
+    if row:
+        listing, asset, county = row
+        images = await image_refs_by_listing(db, [listing.id])
+        return _public_listing_from_asset(listing, asset, county, images.get(listing.id))
 
     raise HTTPException(status.HTTP_404_NOT_FOUND, "Listing not found")
 
@@ -218,6 +257,9 @@ async def create_guest_order(
         if listing.animal_id is not None:
             order_items.append(commerce_schemas.OrderItemCreate(animal_id=listing.animal_id, price=listing.price))
             key = str(listing.animal_id)
+        elif listing.asset_id is not None:
+            order_items.append(commerce_schemas.OrderItemCreate(asset_id=listing.asset_id, price=listing.price))
+            key = str(listing.asset_id)
         else:
             order_items.append(commerce_schemas.OrderItemCreate(
                 crop_planting_id=listing.crop_planting_id, quantity=item.quantity, price=listing.price,
@@ -241,7 +283,7 @@ async def create_guest_order(
         delivery_option=order.delivery_option,
         items=[
             schemas.PublicOrderItemOut(
-                listing_title=listing_titles.get(str(i.animal_id or i.crop_planting_id), "Item"),
+                listing_title=listing_titles.get(str(i.animal_id or i.crop_planting_id or i.asset_id), "Item"),
                 quantity=i.quantity, price=i.price,
             )
             for i in order.items

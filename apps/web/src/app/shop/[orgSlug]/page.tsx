@@ -10,7 +10,7 @@ import { HeroFocus } from "@/components/shop-hero-focus";
 import { CategoryIcon, ProductCard, ProductGridSkeleton, SectionHeading, Stars } from "@/components/shop-ui";
 import { ErrorState, EmptyState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
-import { categoryKey, humanize, shopPath, usePageTitle, useShopListings, useShopProfile, whatsappLink } from "@/lib/shop-utils";
+import { categoryKey, categoryLabel, shopPath, usePageTitle, useShopListings, useShopProfile, whatsappLink } from "@/lib/shop-utils";
 import type {
   PublicBanner,
   PublicBlogPostSummary,
@@ -51,6 +51,7 @@ export default function ShopHomePage() {
 
   const animals = listings.filter((l) => l.listing_kind === "animal");
   const crops = listings.filter((l) => l.listing_kind === "crop_produce");
+  const assets = listings.filter((l) => l.listing_kind === "asset");
   const featured = listings.filter((l) => l.featured);
 
   const categories = useMemo(() => {
@@ -151,6 +152,9 @@ export default function ShopHomePage() {
       )}
       {animals.length > 0 && (
         <ProductRow title="Quality livestock" subtitle="Healthy, well-kept animals ready for a new home" items={animals.slice(0, 4)} orgSlug={orgSlug} href={shopPath(orgSlug, "/store?kind=animal")} tinted />
+      )}
+      {assets.length > 0 && (
+        <ProductRow title="Farm equipment & assets" subtitle="Vehicles, machinery and equipment for sale" items={assets.slice(0, 4)} orgSlug={orgSlug} href={shopPath(orgSlug, "/store?kind=asset")} />
       )}
 
       <StoryBand orgSlug={orgSlug} profile={profile.data} />
@@ -397,13 +401,13 @@ function CategoryTile({
       ) : (
         <span
           className={`flex h-16 w-16 items-center justify-center rounded-full ${
-            kind === "animal" ? "bg-amber-50 text-brass" : "bg-emerald-50 text-forest"
+            kind === "animal" ? "bg-amber-50 text-brass" : kind === "asset" ? "bg-stone-100 text-forest" : "bg-emerald-50 text-forest"
           }`}
         >
           <CategoryIcon kind={kind} categoryKey={key} className="h-8 w-8" />
         </span>
       )}
-      <span className="text-sm font-medium capitalize text-ink group-hover:text-forest">{humanize(key)}</span>
+      <span className="text-sm font-medium capitalize text-ink group-hover:text-forest">{categoryLabel(kind, key)}</span>
       <span className="text-xs text-muted">
         {count} {count === 1 ? "item" : "items"}
       </span>

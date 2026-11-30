@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, UUIDPKMixin, TimestampMixin
 
-ITEM_CATEGORIES = ("feed", "medicine", "vaccine", "supply", "equipment", "consumable")
+from app.modules.inventory.taxonomy import ITEM_CATEGORIES  # noqa: E402,F401  (the list now lives in taxonomy.py)
 MOVEMENT_TYPES = (
     "purchase", "sale", "consumption", "transfer", "adjustment",
     "wastage", "return", "expired", "opening_balance",

@@ -14,13 +14,14 @@ router = APIRouter(prefix="/api/v1/assets", tags=["assets"])
 @router.get("", response_model=list[schemas.AssetOut])
 async def list_assets(
     asset_type: str | None = Query(None),
+    category: str | None = Query(None),
     status: str | None = Query(None),
     assigned_farm_id: uuid.UUID | None = Query(None),
     search: str | None = Query(None),
     user: User = Depends(require_permission("assets.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.list_assets(db, user.organization_id, asset_type, status, assigned_farm_id, search)
+    return await service.list_assets(db, user.organization_id, asset_type, status, assigned_farm_id, search, category)
 
 
 @router.post("", response_model=schemas.AssetOut, status_code=201)
@@ -49,6 +50,17 @@ async def update_asset(
     db: AsyncSession = Depends(get_db),
 ):
     return await service.update_asset(db, user.organization_id, asset_id, req)
+
+
+@router.post("/{asset_id}/dispose", response_model=schemas.AssetOut)
+async def dispose_asset(
+    asset_id: uuid.UUID,
+    req: schemas.AssetDispose,
+    user: User = Depends(require_permission("assets.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Sell, scrap, donate or write off an asset. A sale books its proceeds to finance as income."""
+    return await service.dispose_asset(db, user.organization_id, asset_id, req)
 
 
 @router.get("/{asset_id}/maintenance", response_model=list[schemas.MaintenanceRecordOut])

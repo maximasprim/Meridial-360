@@ -8,11 +8,11 @@ import { ShopHeader } from "@/components/shop-header";
 import { ProductCard, ProductGridSkeleton } from "@/components/shop-ui";
 import { EmptyState, ErrorState } from "@/components/ui";
 import { ApiError } from "@/lib/api";
-import { categoryKey, humanize, isFixedPrice, shopPath, usePageTitle, useShopListings, useShopProfile } from "@/lib/shop-utils";
+import { categoryKey, categoryLabel, isFixedPrice, shopPath, usePageTitle, useShopListings, useShopProfile } from "@/lib/shop-utils";
 import type { PublicListing } from "@/lib/types";
 
 const PAGE_SIZE = 12;
-const KIND_LABEL: Record<string, string> = { animal: "Livestock", crop_produce: "Fresh produce" };
+const KIND_LABEL: Record<string, string> = { animal: "Livestock", crop_produce: "Fresh produce", asset: "Equipment & assets" };
 
 export default function StorePage() {
   // useSearchParams needs a Suspense boundary.
@@ -90,7 +90,7 @@ function StoreInner() {
       if (county && l.county !== county) return false;
       if (featuredOnly && !l.featured) return false;
       if (needle) {
-        const hay = [l.title, l.description, l.species, l.breed, l.crop_type, l.variety, l.county]
+        const hay = [l.title, l.description, l.species, l.breed, l.crop_type, l.variety, l.asset_type, l.asset_category, l.county]
           .filter(Boolean)
           .join(" ")
           .toLowerCase()
@@ -118,7 +118,7 @@ function StoreInner() {
   const chips: { label: string; clear: Record<string, string | null> }[] = [];
   if (q) chips.push({ label: `“${q}”`, clear: { q: null } });
   if (kind) chips.push({ label: KIND_LABEL[kind] ?? kind, clear: { kind: null, category: null } });
-  if (category) chips.push({ label: humanize(category), clear: { category: null } });
+  if (category) chips.push({ label: categoryLabel(kind, category), clear: { category: null } });
   if (county) chips.push({ label: county, clear: { county: null } });
   if (featuredOnly) chips.push({ label: "Featured", clear: { featured: null } });
   if (min || max) chips.push({ label: `KES ${min || "0"} – ${max || "any"}`, clear: { min: null, max: null } });
@@ -128,7 +128,7 @@ function StoreInner() {
       <div>
         <h3 className="mb-2 font-semibold text-ink">Type</h3>
         <ul className="space-y-1">
-          {[["", "All products"], ["animal", "Livestock"], ["crop_produce", "Fresh produce"]].map(([val, label]) => (
+          {[["", "All products"], ["animal", "Livestock"], ["crop_produce", "Fresh produce"], ...(all.some((l) => l.listing_kind === "asset") ? [["asset", "Equipment & assets"]] : [])].map(([val, label]) => (
             <li key={val}>
               <button
                 type="button"
@@ -153,7 +153,7 @@ function StoreInner() {
                   onClick={() => setParams({ category: category === key ? null : key })}
                   className={`flex w-full justify-between rounded px-2 py-1 text-left capitalize ${category === key ? "bg-forest/10 font-medium text-forest" : "text-ink/80 hover:bg-forest/5"}`}
                 >
-                  <span>{humanize(key)}</span>
+                  <span>{categoryLabel(kind, key)}</span>
                   <span className="text-muted">{count}</span>
                 </button>
               </li>

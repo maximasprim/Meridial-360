@@ -35,7 +35,9 @@ class MyAccountOut(BaseModel):
 
 class MyOrderItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    animal_id: uuid.UUID
+    animal_id: uuid.UUID | None = None       # crop-produce and asset lines have no animal
+    crop_planting_id: uuid.UUID | None = None
+    asset_id: uuid.UUID | None = None
     price: Decimal
 
 

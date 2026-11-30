@@ -243,7 +243,7 @@ export const PLATFORM_MODULES: ModuleConfig[] = [
     ],
     fields: [
       { name: "name", label: "Name", type: "text", required: true },
-      { name: "asset_type", createOnly: true, label: "Type", type: "select", required: true, options: ["tractor", "vehicle", "machinery", "tool", "milking_equipment", "pump", "generator", "water_system", "building", "fence", "other"] },
+      { name: "asset_type", createOnly: true, label: "Type", type: "select", required: true, options: ["land_parcel", "fence", "road", "drainage", "building", "feedlot_pen", "livestock_shed", "feed_alley", "handling_race", "hay_store", "silage_bunker", "workshop_building", "borehole", "pump", "water_tank", "pipeline", "irrigation_equipment", "water_trough", "water_system", "tractor", "pickup", "truck", "trailer", "vehicle", "tmr_mixer", "forage_harvester", "baler", "mower", "plough", "sprayer", "milking_equipment", "machinery", "cattle_crush", "weigh_scale", "hurdles", "loading_ramp", "generator", "solar_system", "battery", "electrical_installation", "tool", "welder", "compressor", "power_tool", "computer", "printer", "cctv", "other"] },
       { name: "serial_number", label: "Serial number", type: "text" },
       { name: "condition", label: "Condition", type: "select", options: ["excellent", "good", "fair", "poor", "out_of_service"] },
       { name: "acquisition_date", createOnly: true, label: "Acquisition date", type: "date" },
@@ -259,7 +259,7 @@ export const PLATFORM_MODULES: ModuleConfig[] = [
     // on AssetUpdate, not AssetCreate - edit-only, same reasoning as
     // suppliers' is_active above.
     editExtraFields: [
-      { name: "status", label: "Status", type: "select", options: ["in_use", "in_storage", "under_maintenance", "disposed"] },
+      { name: "status", label: "Status", type: "select", options: ["in_use", "in_storage", "under_maintenance", "for_sale", "disposed"] },
     ],
   },
   {
@@ -275,7 +275,7 @@ export const PLATFORM_MODULES: ModuleConfig[] = [
     ],
     fields: [
       { name: "name", label: "Name", type: "text", required: true },
-      { name: "category", label: "Category", type: "select", required: true, options: ["feed", "medicine", "vaccine", "supply", "equipment", "consumable"] },
+      { name: "category", label: "Category", type: "select", required: true, options: ["feed", "feed_additive", "medicine", "vaccine", "vet_supply", "seed", "fertilizer", "agrochemical", "fuel", "spare_part", "cleaning", "packaging", "supply", "equipment", "consumable"] },
       { name: "unit", label: "Unit (e.g. kg, L, bag)", type: "text", required: true },
       { name: "farm_id", label: "Farm", type: "farm_picker" },
       { name: "reorder_level", label: "Reorder level", type: "number" },

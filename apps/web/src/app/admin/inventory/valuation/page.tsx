@@ -1,10 +1,12 @@
 "use client";
 
+import { Fragment, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { ErrorState, EmptyState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { ValuationRow } from "@/lib/types";
+import { inventoryCategoryLabel, inventoryCategoryRank } from "@/lib/taxonomy";
 
 export default function InventoryValuationPage() {
   const { data, isLoading, error } = useQuery<ValuationRow[]>({
@@ -13,6 +15,15 @@ export default function InventoryValuationPage() {
   });
 
   const totalValue = data?.reduce((sum, r) => sum + Number(r.total_value), 0) ?? 0;
+
+  // Rows grouped by category (in the usual category order), each with its subtotal.
+  const groups = useMemo(() => {
+    const by = new Map<string, ValuationRow[]>();
+    for (const r of data ?? []) by.set(r.category ?? "", [...(by.get(r.category ?? "") ?? []), r]);
+    return [...by.entries()]
+      .sort(([a], [b]) => inventoryCategoryRank(a) - inventoryCategoryRank(b))
+      .map(([category, rows]) => ({ category, rows, subtotal: rows.reduce((sum, r) => sum + Number(r.total_value), 0) }));
+  }, [data]);
 
   return (
     <AdminShell>
@@ -45,7 +56,15 @@ export default function InventoryValuationPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.map((row, i) => (
+                {groups.map((g) => (
+                  <Fragment key={g.category || "uncategorised"}>
+                    <tr className="bg-forest/5">
+                      <td colSpan={4} className="px-4 py-2 text-xs font-medium uppercase tracking-wider text-forest">
+                        {g.category ? inventoryCategoryLabel(g.category) : "Uncategorised"} <span className="font-normal text-muted">· {g.rows.length}</span>
+                      </td>
+                      <td className="px-4 py-2 text-sm font-medium text-forest">KES {g.subtotal.toLocaleString()}</td>
+                    </tr>
+                    {g.rows.map((row, i) => (
                   <tr key={row.item_id} className={i % 2 === 0 ? "bg-white/40" : "bg-white/70"}>
                     <td className="px-4 py-3 font-medium text-ink">{row.item_name}</td>
                     <td className="px-4 py-3 text-muted">{row.quantity_on_hand} {row.unit}</td>
@@ -55,6 +74,8 @@ export default function InventoryValuationPage() {
                     </td>
                     <td className="px-4 py-3 font-medium text-ink">KES {Number(row.total_value).toLocaleString()}</td>
                   </tr>
+                    ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

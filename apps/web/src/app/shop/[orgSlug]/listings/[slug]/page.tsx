@@ -14,6 +14,7 @@ import { addToCart, useCart } from "@/lib/cart";
 import {
   cartItemFor,
   categoryKey,
+  categoryLabel,
   humanize,
   isFixedPrice,
   kes,
@@ -24,6 +25,7 @@ import {
   whatsappLink,
 } from "@/lib/shop-utils";
 import type { PublicListing, PublicOrderConfirmation } from "@/lib/types";
+import { assetCategoryLabel, assetTypeLabel } from "@/lib/taxonomy";
 
 function ageText(dob: string | null): string | null {
   if (!dob) return null;
@@ -56,6 +58,7 @@ export default function ListingDetailPage() {
   usePageTitle(listing?.title, profile.data?.farm_name);
 
   const isCrop = listing?.listing_kind === "crop_produce";
+  const isAsset = listing?.listing_kind === "asset";
   const maxQty = listing?.quantity_available ? Number(listing.quantity_available) : null;
   const qtyNum = Number(qty);
   const qtyValid = !isCrop || (qtyNum > 0 && (maxQty === null || qtyNum <= maxQty));
@@ -91,8 +94,12 @@ export default function ListingDetailPage() {
 
   const specs: [string, string][] = [];
   if (listing) {
-    specs.push(["Type", isCrop ? "Fresh produce" : "Livestock"]);
-    if (isCrop) {
+    specs.push(["Type", isAsset ? "Equipment & asset" : isCrop ? "Fresh produce" : "Livestock"]);
+    if (isAsset) {
+      if (listing.asset_category) specs.push(["Category", assetCategoryLabel(listing.asset_category)]);
+      if (listing.asset_type) specs.push(["Item", assetTypeLabel(listing.asset_type)]);
+      if (listing.asset_condition) specs.push(["Condition", humanize(listing.asset_condition)]);
+    } else if (isCrop) {
       if (listing.crop_type) specs.push(["Crop", humanize(listing.crop_type)]);
       if (listing.variety) specs.push(["Variety", listing.variety]);
       if (listing.unit) specs.push(["Sold per", listing.unit]);
@@ -128,7 +135,7 @@ export default function ListingDetailPage() {
               <Link href={shopPath(orgSlug)} className="hover:underline">Home</Link> &rsaquo;{" "}
               <Link href={shopPath(orgSlug, "/store")} className="hover:underline">Store</Link> &rsaquo;{" "}
               <Link href={shopPath(orgSlug, `/store?kind=${listing.listing_kind}&category=${encodeURIComponent(categoryKey(listing))}`)} className="capitalize hover:underline">
-                {humanize(categoryKey(listing))}
+                {categoryLabel(listing.listing_kind, categoryKey(listing))}
               </Link>{" "}
               &rsaquo; <span className="text-ink">{listing.title}</span>
             </nav>
@@ -142,7 +149,7 @@ export default function ListingDetailPage() {
                 )}
                 <h1 className="font-display text-3xl text-forest">{listing.title}</h1>
                 <p className="mt-1 flex items-center gap-2 text-sm capitalize text-muted">
-                  {humanize(categoryKey(listing))}
+                  {categoryLabel(listing.listing_kind, categoryKey(listing))}
                   {listing.county && (
                     <span className="flex items-center gap-1 normal-case"><MapPin className="h-3.5 w-3.5" aria-hidden /> {listing.county}</span>
                   )}
@@ -155,7 +162,7 @@ export default function ListingDetailPage() {
 
                 {listing.description && (
                   <div className="mt-5">
-                    <h2 className="mb-1 font-semibold text-ink">About this {isCrop ? "product" : "animal"}</h2>
+                    <h2 className="mb-1 font-semibold text-ink">About this {isAsset ? "item" : isCrop ? "product" : "animal"}</h2>
                     <p className="whitespace-pre-line text-sm text-ink/90">{listing.description}</p>
                   </div>
                 )}
@@ -249,7 +256,7 @@ export default function ListingDetailPage() {
 
                 {isFixedPrice(listing) && (
                   <Link href={shopPath(orgSlug, `/contact?product=${encodeURIComponent(listing.slug)}`)} className="mt-3 block text-center text-sm text-forest underline underline-offset-4">
-                    Ask a question about this {isCrop ? "product" : "animal"}
+                    Ask a question about this {isAsset ? "item" : isCrop ? "product" : "animal"}
                   </Link>
                 )}
 

@@ -116,7 +116,9 @@ export default function OrderDetailPage() {
             {order.items.map((item) => (
               <div key={item.id} className="flex justify-between border-b border-hairline/60 pb-2">
                 <span className="font-mono text-xs text-muted">
-                  {item.animal_id
+                  {item.asset_id
+                    ? `Asset ${item.asset_id.slice(0, 8)}…`
+                    : item.animal_id
                     ? `Animal ${item.animal_id.slice(0, 8)}…`
                     : `Crop planting ${item.crop_planting_id?.slice(0, 8)}… × ${item.quantity}`}
                 </span>

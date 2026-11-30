@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime, time
 
-from sqlalchemy import String, Text, Date, DateTime, Time, ForeignKey, Integer
+from sqlalchemy import Boolean, String, Text, Date, DateTime, Numeric, Time, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -13,6 +13,14 @@ from app.core.database import Base, UUIDPKMixin, TimestampMixin
 # attendance/leave-request detail here - spec §27 explicitly lists those as
 # "potential future modules" to design *for*, not build now.
 EMPLOYMENT_STATUSES = ("active", "on_leave", "suspended", "terminated")
+
+# Bio-data vocabularies (the API validates against these; the database repeats them as CHECK constraints, migration 0061).
+GENDERS = ("male", "female", "other")
+MARITAL_STATUSES = ("single", "married", "divorced", "widowed")
+PAY_FREQUENCIES = ("daily", "weekly", "monthly")
+PAYMENT_METHODS = ("cash", "bank", "mobile_money")
+CONTACT_TYPES = ("next_of_kin", "emergency_contact", "dependant")
+DOCUMENT_TYPES = ("national_id", "passport", "contract", "cv", "certificate", "driving_licence", "work_permit", "medical", "tax", "other")
 
 _STATUS_TRANSITIONS: dict[str, set[str]] = {
     "active": {"on_leave", "suspended", "terminated"},
@@ -52,7 +60,73 @@ class Employee(Base, UUIDPKMixin, TimestampMixin):
     termination_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # ---- Bio-data (migration 0061). All optional: a casual labourer can be added with just a name and filled in later.
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    gender: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    marital_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    nationality: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    blood_group: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    education_level: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    skills: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # identification and statutory numbers
+    national_id_number: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    passport_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    tax_pin: Mapped[str | None] = mapped_column(String(32), nullable=True)                    # KRA PIN in Kenya
+    social_security_number: Mapped[str | None] = mapped_column(String(32), nullable=True)     # NSSF in Kenya
+    health_insurance_number: Mapped[str | None] = mapped_column(String(32), nullable=True)    # SHA / NHIF in Kenya
+    # contact and address (phone and email are above)
+    alternative_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    residential_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    postal_address: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    county: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # employment extras
+    probation_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    contract_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reports_to_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"), nullable=True)
+    # pay and how the person is paid. Reference details only: payroll itself is still a future module.
+    basic_pay: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    pay_frequency: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    payment_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    bank_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    bank_branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    bank_account_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    bank_account_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mobile_money_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     shifts: Mapped[list["WorkShift"]] = relationship(back_populates="employee", cascade="all, delete-orphan")
+
+
+class EmployeeContact(Base, UUIDPKMixin, TimestampMixin):
+    """A person connected to an employee: next of kin, an emergency contact, or a dependant (for medical cover and the
+    like). An employee can have several of each; one per type is marked primary."""
+    __tablename__ = "employee_contacts"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"), index=True)
+    contact_type: Mapped[str] = mapped_column(String(24), default="next_of_kin")
+    full_name: Mapped[str] = mapped_column(String(255))
+    relationship_to_employee: Mapped[str | None] = mapped_column("relationship", String(64), nullable=True)   # spouse, parent, brother...
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    alternative_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    national_id_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)       # mainly for dependants
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class EmployeeDocument(Base, UUIDPKMixin, TimestampMixin):
+    """A register of an employee's documents (contract, ID, certificates, licences, permits) with their numbers and
+    expiry dates, so renewals are not missed. It records the document; the scanned file itself is not stored here."""
+    __tablename__ = "employee_documents"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"), index=True)
+    document_type: Mapped[str] = mapped_column(String(24), default="other")
+    title: Mapped[str] = mapped_column(String(255))
+    document_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    issue_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class EmployeeStatusEvent(Base, UUIDPKMixin):

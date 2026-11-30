@@ -21,9 +21,9 @@ ORDER_STATUSES = (
 class Listing(Base, UUIDPKMixin, TimestampMixin):
     """Spec §17 - one active listing per product (enforced by partial unique
     indexes in the migrations: one per animal_id, one per crop_planting_id).
-    Exactly one of animal_id/crop_planting_id is set (CHECK constraint,
-    migration 0021) - a listing sells either one specific animal, or some
-    quantity of a crop planting's produce, never both."""
+    Exactly one of animal_id/crop_planting_id/asset_id is set (CHECK constraint,
+    migrations 0021 and 0060) - a listing sells one specific animal, some quantity of a
+    crop planting's produce, or one asset (a tractor, a pump...), never more than one."""
     __tablename__ = "listings"
 
     organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
@@ -31,6 +31,7 @@ class Listing(Base, UUIDPKMixin, TimestampMixin):
     crop_planting_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("crop_plantings.id"), nullable=True, index=True
     )
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=True, index=True)
     slug: Mapped[str] = mapped_column(String(255), index=True)  # spec §45: /livestock/dairy-cattle/holstein-cow-001
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -110,8 +111,8 @@ class Order(Base, UUIDPKMixin, TimestampMixin):
 
 
 class OrderItem(Base, UUIDPKMixin):
-    """Exactly one of animal_id/crop_planting_id is set (CHECK constraint,
-    migration 0021). `quantity` defaults to 1 - meaningless-but-harmless for
+    """Exactly one of animal_id/crop_planting_id/asset_id is set (CHECK constraint,
+    migrations 0021 and 0060). `quantity` defaults to 1 - meaningless-but-harmless for
     an animal item (always exactly one unit), meaningful for a crop-produce
     item (how much was bought, in the listing's `unit`)."""
     __tablename__ = "order_items"
@@ -121,6 +122,7 @@ class OrderItem(Base, UUIDPKMixin):
     crop_planting_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("crop_plantings.id"), nullable=True, index=True
     )
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=True, index=True)
     quantity: Mapped[float] = mapped_column(Numeric(12, 2), default=1)
     price: Mapped[float] = mapped_column(Numeric(12, 2))  # price snapshot at time of order - per-unit for crop items
 

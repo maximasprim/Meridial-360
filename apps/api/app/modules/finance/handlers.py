@@ -51,8 +51,11 @@ async def on_payment_succeeded(payload: dict) -> None:
             from sqlalchemy import select as _select
             from app.modules.commerce.models import OrderItem
             from app.modules.crops.models import CropPlanting
-            items = (await db.execute(_select(OrderItem.crop_planting_id).where(OrderItem.order_id == order_id))).scalars().all()
-            if items and all(i is not None for i in items):
+            rows = (await db.execute(_select(OrderItem.crop_planting_id, OrderItem.asset_id).where(OrderItem.order_id == order_id))).all()
+            items = [r[0] for r in rows]
+            if rows and all(r[1] is not None for r in rows):
+                category, activity = "asset_sale", "general"       # an order made up only of assets is asset income
+            elif items and all(i is not None for i in items):
                 category, activity = "crop_sale", "crops"
                 farms = set((await db.execute(_select(CropPlanting.farm_id).where(CropPlanting.id.in_(set(items))))).scalars().all())
                 farm_id = next(iter(farms)) if len(farms) == 1 else None
@@ -84,6 +87,28 @@ async def on_payment_succeeded(payload: dict) -> None:
                 logger.exception("invoice generation failed for order %s", order_id)
 
 
+async def on_asset_disposed(payload: dict) -> None:
+    """A directly recorded sale of an asset books its proceeds as income. Only the cash received is booked - the asset's
+    purchase cost never went through the ledger as an expense, so booking the book-value loss as well would count it
+    twice (the gain or loss is kept on the asset record itself). A sale made through a shop order is booked by the order's
+    payment instead (on_payment_succeeded), so that path does not publish this event."""
+    proceeds = payload.get("proceeds")
+    if not proceeds or float(proceeds) <= 0:
+        return
+    async with db_module.AsyncSessionLocal() as db:
+        farm = payload.get("farm_id")
+        await service.record_transaction(
+            db, uuid.UUID(payload["organization_id"]), None,
+            schemas.FinanceTransactionCreate(
+                transaction_type="income", category="asset_sale", amount=proceeds,
+                transaction_date=date.fromisoformat(payload["disposed_on"]),
+                description=f"Sale of asset {payload['asset_number']} - {payload['name']}"[:255],
+                activity="general", farm_id=uuid.UUID(farm) if farm else None,
+            ),
+            reference_type="asset", reference_id=uuid.UUID(payload["asset_id"]),
+        )
+
+
 async def on_health_cost_incurred(payload: dict) -> None:
     """Spec §23 - veterinary costs belong in the finance ledger, closing the
     gap where the profitability report (reporting/service.py) could show a
@@ -106,8 +131,8 @@ async def on_health_cost_incurred(payload: dict) -> None:
 
 async def on_inventory_spend(payload: dict) -> None:
     """Spec §23 - same gap as above, for feed/medicine/supply consumption."""
-    category_map = {"feed": "feed", "medicine": "veterinary", "vaccine": "veterinary"}
-    category = category_map.get(payload.get("item_category"), "other_expense")
+    from app.modules.inventory.taxonomy import FINANCE_CATEGORY_FOR_ITEM
+    category = FINANCE_CATEGORY_FOR_ITEM.get(payload.get("item_category"), "other_expense")
     async with db_module.AsyncSessionLocal() as db:
         await service.record_transaction(
             db, uuid.UUID(payload["organization_id"]), None,
@@ -126,3 +151,4 @@ def register_finance_event_handlers() -> None:
     subscribe("PaymentSucceeded", on_payment_succeeded)
     subscribe("HealthRecordCreated", on_health_cost_incurred)
     subscribe("InventorySpend", on_inventory_spend)
+    subscribe("AssetDisposed", on_asset_disposed)

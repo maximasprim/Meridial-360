@@ -47,7 +47,7 @@ export interface DailyRow {
 }
 export interface DailyWeights { days: { date: string; head: number }[]; day: string | null; rows: DailyRow[] }
 
-export interface SeriesPoint { date: string; weight_kg: number; change_kg: number | null; days: number | null; adg: number | null; band: Band | null }
+export interface SeriesPoint { date: string; weight_kg: number; change_kg: number | null; days: number | null; adg: number | null; band: Band | null; record_id?: string | null }
 export interface AnimalWeights {
   animal: WeightRow;
   series: SeriesPoint[];
