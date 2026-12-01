@@ -10,6 +10,7 @@ import { Card, StatusBadge, ErrorState } from "@/components/ui";
 import { OrderProgress } from "@/components/order-progress";
 import { apiFetch, getAccessToken, ApiError } from "@/lib/api";
 import type { MyOrderDetail } from "@/lib/types";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 export default function CustomerOrderDetailPage() {
   const { orgSlug, orderId } = useParams<{ orgSlug: string; orderId: string }>();
@@ -43,7 +44,7 @@ export default function CustomerOrderDetailPage() {
             <div className="mb-6 flex items-center justify-between">
               <div>
                 <h1 className="font-display text-2xl text-forest">
-                  Order from {new Date(orderQuery.data.created_at).toLocaleDateString()}
+                  Order from {formatDate(orderQuery.data.created_at)}
                 </h1>
                 <p className="text-sm text-muted">{orderQuery.data.items.length} animal(s)</p>
               </div>
@@ -83,7 +84,7 @@ export default function CustomerOrderDetailPage() {
                     <div className="flex justify-between"><dt className="text-muted">Tax</dt><dd className="text-ink">KES {Number(orderQuery.data.invoice.tax_amount).toLocaleString()}</dd></div>
                   )}
                   <div className="flex justify-between"><dt className="text-muted">Total</dt><dd className="font-medium text-ink">KES {Number(orderQuery.data.invoice.total).toLocaleString()}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Issued</dt><dd className="text-ink">{new Date(orderQuery.data.invoice.issued_at).toLocaleDateString()}</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted">Issued</dt><dd className="text-ink">{formatDate(orderQuery.data.invoice.issued_at)}</dd></div>
                 </dl>
               </Card>
             )}
@@ -96,7 +97,7 @@ export default function CustomerOrderDetailPage() {
                     <div key={i} className="flex items-center justify-between border-b border-hairline/60 pb-2">
                       <div>
                         <p className="capitalize text-ink">{p.provider}</p>
-                        <p className="text-xs text-muted">{new Date(p.initiated_at).toLocaleString()}</p>
+                        <p className="text-xs text-muted">{formatDateTime(p.initiated_at)}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-ink">KES {Number(p.amount).toLocaleString()}</p>

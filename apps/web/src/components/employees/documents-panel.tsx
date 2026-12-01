@@ -6,6 +6,7 @@ import { Button, Card, ErrorState, Input, Modal, Select } from "@/components/ui"
 import { PencilIcon, TrashIcon } from "@/components/row-icons";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { EmployeeDocument } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 export const DOCUMENT_TYPES = [
   { value: "national_id", label: "National ID" }, { value: "passport", label: "Passport" }, { value: "contract", label: "Employment contract" },
@@ -86,14 +87,14 @@ export function DocumentsPanel({ employeeId, documents, canEdit }: { employeeId:
                 <div>
                   <p className="font-medium text-ink">{d.title} <span className="font-normal text-muted">· {typeLabel(d.document_type)}</span></p>
                   <p className="text-xs text-muted">
-                    {[d.document_number ? `No. ${d.document_number}` : null, d.issue_date ? `issued ${d.issue_date}` : null].filter(Boolean).join(" · ") || "No number or issue date"}
+                    {[d.document_number ? `No. ${d.document_number}` : null, d.issue_date ? `issued ${formatDate(d.issue_date)}` : null].filter(Boolean).join(" · ") || "No number or issue date"}
                   </p>
                   {d.notes && <p className="text-xs text-muted">{d.notes}</p>}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {d.expiry_date && (
                     <span className={`rounded-full px-2 py-0.5 text-xs ${expired ? "bg-clay/10 text-clay" : soon ? "bg-brass/15 text-brass" : "bg-hairline/50 text-muted"}`}>
-                      {expired ? `Expired ${-days!} day${-days! === 1 ? "" : "s"} ago` : soon ? `Expires in ${days} day${days === 1 ? "" : "s"}` : `Expires ${d.expiry_date}`}
+                      {expired ? `Expired ${-days!} day${-days! === 1 ? "" : "s"} ago` : soon ? `Expires in ${days} day${days === 1 ? "" : "s"}` : `Expires ${formatDate(d.expiry_date)}`}
                     </span>
                   )}
                   {canEdit && (

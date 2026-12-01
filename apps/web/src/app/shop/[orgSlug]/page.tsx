@@ -19,6 +19,7 @@ import type {
   PublicListing,
   PublicTestimonial,
 } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 const WRAP = "mx-auto max-w-7xl px-4 sm:px-6";
 
@@ -193,7 +194,7 @@ export default function ShopHomePage() {
                     <h3 className="font-display text-lg text-forest">{post.title}</h3>
                     {post.excerpt && <p className="mt-1 line-clamp-3 text-sm text-muted">{post.excerpt}</p>}
                     {post.published_at && (
-                      <p className="mt-2 text-xs text-muted">{new Date(post.published_at).toLocaleDateString()}</p>
+                      <p className="mt-2 text-xs text-muted">{formatDate(post.published_at)}</p>
                     )}
                   </div>
                 </Link>

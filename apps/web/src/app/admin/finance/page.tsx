@@ -9,6 +9,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import type { FinanceTransaction, FinanceSummary, ProfitabilityReport } from "@/lib/types";
 import { clsx } from "clsx";
 import { useCycle } from "@/lib/cycle-context";
+import { formatDate } from "@/lib/format";
 
 const TABS = ["Summary", "Transactions", "Profitability", "By activity & farm"] as const;
 type Tab = (typeof TABS)[number];
@@ -191,7 +192,7 @@ export default function FinancePage() {
               <tbody>
                 {transactionsQuery.data.map((t) => (
                   <tr key={t.id} className="border-b border-hairline/60 last:border-0">
-                    <td className="py-2">{t.transaction_date}</td>
+                    <td className="py-2">{formatDate(t.transaction_date)}</td>
                     <td className={clsx("py-2 font-medium capitalize", t.transaction_type === "income" ? "text-moss" : "text-clay")}>
                       {t.transaction_type}
                     </td>

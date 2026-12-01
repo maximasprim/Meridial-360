@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState, Input } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 interface Reviews {
   count: number; average_rating: number | null;
@@ -39,7 +40,7 @@ export function ReviewsSection({ orgSlug, slug }: { orgSlug: string; slug: strin
             <div key={i} className="border-b border-hairline pb-3">
               <p className="text-amber-600" aria-label={`${r.rating} out of 5 stars`}>{stars(r.rating)}</p>
               {r.comment && <p className="mt-1 whitespace-pre-line text-sm">{r.comment}</p>}
-              <p className="mt-1 text-xs text-muted">{r.customer_name} · {new Date(r.created_at).toLocaleDateString()}</p>
+              <p className="mt-1 text-xs text-muted">{r.customer_name} · {formatDate(r.created_at)}</p>
             </div>))}
         </div>
         <div className="space-y-3 rounded-lg border border-hairline p-4">

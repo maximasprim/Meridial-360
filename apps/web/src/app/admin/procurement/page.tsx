@@ -10,6 +10,7 @@ import { Card, Button, Input, Select, Textarea, Modal, ErrorState, EmptyState, S
 import { BulkImportModal } from "@/components/bulk-import-modal";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Supplier, PurchaseOrder, InventoryItem } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 export default function ProcurementPage() {
   const queryClient = useQueryClient();
@@ -132,7 +133,7 @@ export default function ProcurementPage() {
                     </td>
                     <td className="px-4 py-3"><StatusBadge status={po.status} /></td>
                     <td className="px-4 py-3 text-ink">KES {Number(po.total_amount).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-muted">{po.expected_delivery_date ?? "-"}</td>
+                    <td className="px-4 py-3 text-muted">{formatDate(po.expected_delivery_date, "-")}</td>
                   </tr>
                 ))}
               </tbody>

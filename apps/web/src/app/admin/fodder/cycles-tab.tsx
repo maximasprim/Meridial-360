@@ -6,6 +6,7 @@ import { Button, Card, EmptyState, ErrorState, Input, Modal, Select } from "@/co
 import { apiFetch } from "@/lib/api";
 import { useCan } from "@/lib/use-auth";
 import { COST_CATEGORIES, Cycle, CycleDetail, errMsg, money, Plot, Product, todayIso } from "./shared";
+import { formatDate } from "@/lib/format";
 
 export function CyclesTab() {
   const qc = useQueryClient();
@@ -38,7 +39,7 @@ export function CyclesTab() {
             const e = c.economics;
             return (
               <tr key={c.id} className="cursor-pointer border-b border-hairline/60 hover:bg-forest/5" onClick={() => setOpenId(c.id)}>
-                <td className="py-2"><div className="font-medium text-forest">{c.label}</div><div className="text-xs text-muted">{c.plot} · {c.product} · {c.acres} acres · {c.start_date}{c.end_date ? ` → ${c.end_date}` : " (open)"}</div></td>
+                <td className="py-2"><div className="font-medium text-forest">{c.label}</div><div className="text-xs text-muted">{c.plot} · {c.product} · {c.acres} acres · {formatDate(c.start_date)}{c.end_date ? ` → ${c.end_date}` : " (open)"}</div></td>
                 <td className="text-right text-xs">{e?.harvested_units != null ? `${money(e.harvested_units, 0)} ${c.unit_label}s` : "-"}<div className="text-muted">{e?.yield_kg_per_acre != null ? `${money(e.yield_kg_per_acre)} kg/acre` : "no harvest yet"}</div></td>
                 <td className="text-right text-xs">{e?.cost_per_kg != null ? `KES ${e.cost_per_kg.toFixed(2)}/kg` : "-"}<div className="text-muted">{e?.cost_per_unit != null ? `KES ${money(e.cost_per_unit)} per ${c.unit_label}` : ""}</div></td>
                 <td className={`text-right text-xs font-medium ${(e?.saving_vs_buying ?? 0) < 0 ? "text-clay" : "text-forest"}`}>{e?.saving_vs_buying != null ? `${e.saving_vs_buying < 0 ? "" : "+"}${money(e.saving_vs_buying)}` : "-"}<div className="font-normal text-muted">vs buying</div></td>
@@ -125,9 +126,9 @@ function CycleModal({ id, onClose }: { id: string; onClose: () => void }) {
             </div>)}
           <div className="grid gap-4 md:grid-cols-2">
             <div><p className="mb-1 font-medium">Costs</p>{c.costs.length === 0 && <p className="text-xs text-muted">None yet.</p>}
-              {c.costs.map((x) => <div key={x.id} className="flex justify-between border-b border-hairline/60 py-1 text-xs"><span>{x.date} · {x.category.replace("_", " ")}{x.description ? ` · ${x.description}` : ""}</span><span>{money(x.amount)}</span></div>)}</div>
+              {c.costs.map((x) => <div key={x.id} className="flex justify-between border-b border-hairline/60 py-1 text-xs"><span>{formatDate(x.date)} · {x.category.replace("_", " ")}{x.description ? ` · ${x.description}` : ""}</span><span>{money(x.amount)}</span></div>)}</div>
             <div><p className="mb-1 font-medium">Harvests</p>{c.harvests.length === 0 && <p className="text-xs text-muted">None yet.</p>}
-              {c.harvests.map((x) => <div key={x.id} className="flex justify-between border-b border-hairline/60 py-1 text-xs"><span>{x.date}{x.quality ? ` · ${x.quality}` : ""}</span><span>{money(x.quantity, 1)} {c.unit_label}s · {money(x.kg)} kg</span></div>)}</div>
+              {c.harvests.map((x) => <div key={x.id} className="flex justify-between border-b border-hairline/60 py-1 text-xs"><span>{formatDate(x.date)}{x.quality ? ` · ${x.quality}` : ""}</span><span>{money(x.quantity, 1)} {c.unit_label}s · {money(x.kg)} kg</span></div>)}</div>
           </div>
           {c.status === "open" && can("fodder.manage") && (
             <div className="flex items-end gap-2 border-t border-hairline pt-3"><Input label="Close the cycle on" type="date" value={endDate} onChange={(x) => setEndDate(x.target.value)} />

@@ -6,6 +6,7 @@ import { Button, Card, ErrorState, Input, Modal, Select, Textarea } from "@/comp
 import { apiFetch, ApiError } from "@/lib/api";
 import { useCan } from "@/lib/use-auth";
 import type { CropCostRow, CropSaleResult, CropSaleRow, Customer, PlantingBreakdown } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 const kes = (v: string | number | null | undefined) =>
   v === null || v === undefined || v === "" ? "-" : `KES ${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
@@ -97,7 +98,7 @@ export function CropMoneyTab({ plantingId }: { plantingId: string }) {
           <table className="w-full text-left text-sm"><tbody>
             {data.web_sales.map((w) => (
               <tr key={w.order_id + w.date} className="border-b border-hairline/60">
-                <td className="py-1.5 pr-3">{w.date}</td><td className="pr-3">{qty(w.quantity, s.unit)}</td>
+                <td className="py-1.5 pr-3">{formatDate(w.date)}</td><td className="pr-3">{qty(w.quantity, s.unit)}</td>
                 <td className="pr-3 text-muted">{kes(w.unit_price)} each</td><td className="pr-3 font-medium">{kes(w.amount)}</td>
                 <td className="text-xs capitalize text-muted">{w.status.replace(/_/g, " ")}</td>
               </tr>
@@ -151,7 +152,7 @@ function SaleRow({ r, canEdit, onVoid }: { r: CropSaleRow; canEdit: boolean; onV
   return (
     <>
       <tr className={`border-b border-hairline/60 ${voided ? "text-muted line-through" : ""}`}>
-        <td className="py-1.5 pr-3">{r.sale_date}</td><td className="pr-3">{qty(r.quantity, r.unit)}</td><td className="pr-3">{kes(r.unit_price)}</td>
+        <td className="py-1.5 pr-3">{formatDate(r.sale_date)}</td><td className="pr-3">{qty(r.quantity, r.unit)}</td><td className="pr-3">{kes(r.unit_price)}</td>
         <td className="pr-3 font-medium">{kes(r.amount)}</td><td className="pr-3">{r.buyer_name ?? "-"}</td>
         <td className="pr-3 no-underline">{voided ? <span className="text-xs no-underline">Voided</span> : <FinanceBadge inFinance={r.in_finance} hasCustomer={!!r.customer_id} />}</td>
         <td className="text-right">{canEdit && !voided && <button className="text-xs text-clay underline" onClick={onVoid}>Void</button>}</td>
@@ -166,7 +167,7 @@ function CostRow({ c, canEdit, onVoid }: { c: CropCostRow; canEdit: boolean; onV
   return (
     <>
       <tr className={`border-b border-hairline/60 ${voided ? "text-muted line-through" : ""}`}>
-        <td className="py-1.5 pr-3">{c.cost_date}</td>
+        <td className="py-1.5 pr-3">{formatDate(c.cost_date)}</td>
         <td className="pr-3 capitalize">{COST_CATEGORIES.find(([k]) => k === c.category)?.[1] ?? c.category}</td>
         <td className="pr-3 text-muted">{c.description ?? ""}</td><td className="pr-3 font-medium">{kes(c.amount)}</td>
         <td className="pr-3 no-underline">{voided ? <span className="text-xs">Voided</span> : <FinanceBadge inFinance={c.in_finance} hasCustomer={false} />}</td>

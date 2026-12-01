@@ -6,6 +6,7 @@ import { ShopHeader } from "@/components/shop-header";
 import { Card, ErrorState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { PublicBlogPostDetail } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 export default function BlogPostPage() {
   const { orgSlug, slug } = useParams<{ orgSlug: string; slug: string }>();
@@ -30,7 +31,7 @@ export default function BlogPostPage() {
             <p className="mb-4 text-xs text-muted">
               {data.author_name}
               {data.author_name && data.published_at ? " · " : ""}
-              {data.published_at && new Date(data.published_at).toLocaleDateString()}
+              {data.published_at && formatDate(data.published_at)}
             </p>
             <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{data.body}</div>
           </Card>

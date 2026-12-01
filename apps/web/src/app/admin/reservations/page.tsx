@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Card, Button, StatusBadge, ErrorState, EmptyState, Input, Modal, Select, Textarea } from "@/components/ui";
 import { ApiError, apiFetch, apiFetchAll } from "@/lib/api";
 import type { Reservation, Animal, Customer } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 const isoDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 
@@ -140,7 +141,7 @@ export default function ReservationsPage() {
                       {animal?.animal_number ?? r.animal_id.slice(0, 8)} → {customer?.name ?? "Unknown customer"}
                     </p>
                     <p className="text-xs text-muted">
-                      Reserved {r.reservation_date} · expires {r.expiry_date}
+                      Reserved {formatDate(r.reservation_date)} · expires {formatDate(r.expiry_date)}
                       {r.deposit_amount && ` · deposit KES ${Number(r.deposit_amount).toLocaleString()}`}
                     </p>
                   </div>

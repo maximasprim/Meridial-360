@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { Button, Card, EmptyState, ErrorState, Input, Modal, Select, StatCard } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 interface Ageing { "0-30": number; "31-60": number; "61-90": number; "90+": number }
 interface Balances {
@@ -92,7 +93,7 @@ export default function ReceivablesPage() {
           <div className="space-y-3 text-sm">
             <p>Charged {kes(stmt.data.charged)} · Paid {kes(stmt.data.paid)} · Written off {kes(stmt.data.written_off)} · <b>Balance {kes(stmt.data.balance)}</b></p>
             <table className="w-full"><tbody>{stmt.data.open_items.map((i) => (
-              <tr key={i.charge_id} className="border-b border-hairline/60"><td className="py-1">{i.date}</td><td>{i.description}</td><td className="text-right">{kes(i.outstanding)}</td></tr>))}</tbody></table>
+              <tr key={i.charge_id} className="border-b border-hairline/60"><td className="py-1">{formatDate(i.date)}</td><td>{i.description}</td><td className="text-right">{kes(i.outstanding)}</td></tr>))}</tbody></table>
           </div>
         )}
       </Modal>

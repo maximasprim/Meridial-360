@@ -7,6 +7,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Card, StatusBadge, ErrorState, Button } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { PurchaseOrderDetail, Supplier } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
 
 const PO_TRANSITIONS: Record<string, string[]> = {
   requested: ["approved", "rejected", "cancelled"],
@@ -132,7 +133,7 @@ export default function PurchaseOrderDetailPage() {
                     {event.from_status ? `${event.from_status.replace(/_/g, " ")} → ` : ""}
                     {event.to_status.replace(/_/g, " ")}
                   </p>
-                  <p className="text-xs text-muted">{new Date(event.changed_at).toLocaleString()}</p>
+                  <p className="text-xs text-muted">{formatDateTime(event.changed_at)}</p>
                   {event.reason && <p className="text-xs text-muted">{event.reason}</p>}
                 </li>
               ))}

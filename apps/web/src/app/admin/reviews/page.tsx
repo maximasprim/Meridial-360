@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Button, Card, EmptyState, ErrorState, StatCard } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Listing } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 interface Review { id: string; listing_id: string | null; customer_name: string; rating: number; comment: string | null; status: string; created_at: string }
 interface Summary { pending_moderation: number; listings: { listing_id: string | null; reviews: number; average_rating: number }[] }
@@ -51,7 +52,7 @@ export default function ReviewsPage() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-amber-600" aria-label={`${r.rating} out of 5`}>{stars(r.rating)}</p>
-                <p className="text-sm font-medium">{r.customer_name} <span className="font-normal text-muted">on {title(r.listing_id)} · {new Date(r.created_at).toLocaleDateString()}</span></p>
+                <p className="text-sm font-medium">{r.customer_name} <span className="font-normal text-muted">on {title(r.listing_id)} · {formatDate(r.created_at)}</span></p>
               </div>
               <div className="flex gap-2">
                 {r.status !== "approved" && <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: r.id, status: "approved" })}>Approve</Button>}

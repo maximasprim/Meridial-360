@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { StatusBadge, ErrorState, EmptyState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Order, Customer } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 export default function OrdersPage() {
   const ordersQuery = useQuery<Order[]>({
@@ -59,7 +60,7 @@ export default function OrdersPage() {
                   <td className="px-4 py-3">
                     <StatusBadge status={order.status} />
                   </td>
-                  <td className="px-4 py-3 text-muted">{new Date(order.created_at).toLocaleDateString()}</td>
+                  <td className="px-4 py-3 text-muted">{formatDate(order.created_at)}</td>
                 </tr>
               ))}
             </tbody>

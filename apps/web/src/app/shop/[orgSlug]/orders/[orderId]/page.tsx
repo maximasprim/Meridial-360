@@ -8,6 +8,7 @@ import { PaymentPanel } from "@/components/shop-payment-panel";
 import { Card, StatusBadge, ErrorState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Order } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 /** How long we keep checking for the payment confirmation before asking the customer to retry/refresh. */
 const WAIT_LIMIT_MS = 3 * 60_000;
@@ -63,7 +64,7 @@ export default function GuestOrderStatusPage() {
               <h1 className="font-display text-2xl text-forest">Order status</h1>
               <StatusBadge status={data.status} />
             </div>
-            <p className="mb-4 text-sm text-muted">Placed {new Date(data.created_at).toLocaleDateString()}</p>
+            <p className="mb-4 text-sm text-muted">Placed {formatDate(data.created_at)}</p>
 
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between border-b border-hairline/60 pb-2">

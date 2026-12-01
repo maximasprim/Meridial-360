@@ -13,6 +13,7 @@ import { SalesTab } from "./sales-tab";
 import { SheetSync } from "./sheet-sync";
 import { WorksheetVersions } from "./worksheet-versions";
 import { WeighDayForm } from "@/components/weigh-day-form";
+import { formatDate } from "@/lib/format";
 
 interface IntakeBatch {
   id: string; batch_number: number; name: string; delivered_on: string; source: string | null; sex_class: string;
@@ -125,7 +126,7 @@ function Overview() {
             <th className="py-2">Batch</th><th>Delivered</th><th>Source</th><th className="text-right">Purchased</th><th className="text-right">On farm</th><th className="text-right">Landed / head</th></tr></thead>
           <tbody>{(batches.data ?? []).map((b) => (
             <tr key={b.id} className="border-b border-hairline/60">
-              <td className="py-2 font-medium">{b.name}</td><td>{b.delivered_on}</td><td>{b.source ?? "-"} ({b.sex_class})</td>
+              <td className="py-2 font-medium">{b.name}</td><td>{formatDate(b.delivered_on)}</td><td>{b.source ?? "-"} ({b.sex_class})</td>
               <td className="text-right">{b.head_purchased}</td><td className="text-right">{b.head_active} / {b.head_registered}</td><td className="text-right">{kes(b.landed_cost_per_head)}</td>
             </tr>))}</tbody>
         </table></div>
@@ -336,7 +337,7 @@ function FinanceSync() {
           {result.dry_run && result.sample.length > 0 && (
             <details><summary className="cursor-pointer text-muted">Preview of the first {result.sample.length}</summary>
               <table className="mt-1 w-full text-xs"><tbody>
-                {result.sample.map((r, i) => <tr key={i} className="border-b border-hairline/60"><td className="py-1 font-mono">{r.animal}</td><td>{r.kind}</td><td>{r.date}</td><td className="text-right">KES {kes(r.amount)}</td></tr>)}
+                {result.sample.map((r, i) => <tr key={i} className="border-b border-hairline/60"><td className="py-1 font-mono">{r.animal}</td><td>{r.kind}</td><td>{formatDate(r.date)}</td><td className="text-right">KES {kes(r.amount)}</td></tr>)}
               </tbody></table></details>
           )}
         </div>

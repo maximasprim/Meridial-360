@@ -12,6 +12,7 @@ import {
   SubscriptionStatusCard, TenantGmvCard, TierMixCard, TopTenantsCard,
 } from "@/components/analytics/platform-cards";
 import { PlatformApiError } from "@/lib/platform-api";
+import { formatDate } from "@/lib/format";
 
 const RANGES = [3, 6, 12, 24, 36];
 
@@ -26,7 +27,7 @@ export default function PlatformAnalyticsPage() {
           <div>
             <h1 className="font-display text-2xl text-forest">Platform analytics</h1>
             <p className="text-sm text-muted">
-              {data ? `${data.start_date} to ${data.end_date} · ${data.timezone}` : "Growth, revenue and usage across every tenant."}
+              {data ? `${formatDate(data.start_date)} to ${formatDate(data.end_date)} · ${data.timezone}` : "Growth, revenue and usage across every tenant."}
               {isFetching && !isLoading && " · updating…"}
             </p>
           </div>

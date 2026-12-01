@@ -12,6 +12,7 @@ import { CropMoneyTab } from "@/components/crop-money";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { CropPlanting, CropEvent, HarvestRecord, CropPlantingProfitability } from "@/lib/types";
 import { clsx } from "clsx";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 const ALL_TABS = ["Overview", "Timeline", "Harvests", "Money"] as const;
 type Tab = (typeof ALL_TABS)[number];
@@ -208,7 +209,7 @@ export default function CropPlantingDetailPage() {
                   <p className="text-sm font-medium capitalize text-ink">
                     {event.event_type.replace(/[_:]/g, " ")}
                   </p>
-                  <p className="text-xs text-muted">{new Date(event.event_at).toLocaleString()}</p>
+                  <p className="text-xs text-muted">{formatDateTime(event.event_at)}</p>
                 </li>
               ))}
             </ol>
@@ -244,7 +245,7 @@ export default function CropPlantingDetailPage() {
                 <tbody>
                   {harvestsQuery.data.map((h) => (
                     <tr key={h.id} className="border-b border-hairline/60">
-                      <td className="py-2">{new Date(h.harvested_at).toLocaleDateString()}</td>
+                      <td className="py-2">{formatDate(h.harvested_at)}</td>
                       <td className="py-2">{h.quantity} {h.unit}</td>
                       <td className="py-2">{h.quality_grade ?? "-"}</td>
                       <td className="py-2">{h.cumulative_yield ? `${h.cumulative_yield} ${h.unit}` : "-"}</td>

@@ -8,6 +8,7 @@ import { TagRowsEditor } from "@/components/tag-rows-editor";
 import { analyseTagRows, blankTagRows, type TagRow } from "@/lib/tag-rows";
 import { errMsg, FarmOption, IntakeBatch, kes, SaleBatch, todayIso } from "./shared";
 import { useCycle } from "@/lib/cycle-context";
+import { formatDate } from "@/lib/format";
 
 interface RegisterResult { created: number; results: { animal_number: string; status: string; detail?: string }[] }
 
@@ -72,7 +73,7 @@ export function BatchesTab() {
         <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
           {(intake.data ?? []).map((b) => (
             <tr key={b.id} className="border-b border-hairline/60">
-              <td className="py-2"><div className="font-medium">{b.name}{b.production_cycle_id && <span className="ml-2 rounded-full border border-forest/30 bg-forest/10 px-2 py-0.5 text-[11px] font-normal text-forest">{cycles.find((c) => c.id === b.production_cycle_id)?.name ?? "cycle"}</span>}</div><div className="text-xs text-muted">{b.delivered_on}{b.source ? ` · ${b.source}` : ""} · {b.sex_class}{b.target_weight_kg ? ` · target ${Number(b.target_weight_kg)} kg` : ""}</div></td>
+              <td className="py-2"><div className="font-medium">{b.name}{b.production_cycle_id && <span className="ml-2 rounded-full border border-forest/30 bg-forest/10 px-2 py-0.5 text-[11px] font-normal text-forest">{cycles.find((c) => c.id === b.production_cycle_id)?.name ?? "cycle"}</span>}</div><div className="text-xs text-muted">{formatDate(b.delivered_on)}{b.source ? ` · ${b.source}` : ""} · {b.sex_class}{b.target_weight_kg ? ` · target ${Number(b.target_weight_kg)} kg` : ""}</div></td>
               <td className="text-right text-xs">{b.head_registered} of {b.head_purchased} added<div className="text-muted">KES {kes(b.landed_cost_per_head)} / head</div></td>
               <td className="text-right"><Button variant="ghost" onClick={() => { setError(null); setReg(null); setRows(blankTagRows()); setAttempted(false); setAddFor(b); }}>Add animals</Button></td>
             </tr>))}
@@ -89,7 +90,7 @@ export function BatchesTab() {
         <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
           {(sales.data ?? []).map((b) => (
             <tr key={b.id} className="border-b border-hairline/60">
-              <td className="py-2"><div className="font-medium">Sale {b.batch_number}</div><div className="text-xs text-muted">{b.sold_on}{b.buyer_name ? ` · ${b.buyer_name}` : ""}</div></td>
+              <td className="py-2"><div className="font-medium">Sale {b.batch_number}</div><div className="text-xs text-muted">{formatDate(b.sold_on)}{b.buyer_name ? ` · ${b.buyer_name}` : ""}</div></td>
               <td className="text-right text-xs">{b.price_per_kg ? `KES ${b.price_per_kg}/kg` : "no price set"}</td>
               <td className="text-right text-xs">{b.head_sold} sold<div className="text-muted">KES {kes(b.total_amount)}</div></td>
             </tr>))}

@@ -7,6 +7,7 @@ import { ShopHeader } from "@/components/shop-header";
 import { Card, ErrorState, EmptyState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { PublicBlogPostSummary } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 export default function BlogListPage() {
   const { orgSlug } = useParams<{ orgSlug: string }>();
@@ -37,7 +38,7 @@ export default function BlogListPage() {
                   {post.author_name && <p className="text-xs text-muted">By {post.author_name}</p>}
                   {post.excerpt && <p className="mt-2 text-sm text-ink">{post.excerpt}</p>}
                   {post.published_at && (
-                    <p className="mt-2 text-xs text-muted">{new Date(post.published_at).toLocaleDateString()}</p>
+                    <p className="mt-2 text-xs text-muted">{formatDate(post.published_at)}</p>
                   )}
                 </Card>
               </Link>

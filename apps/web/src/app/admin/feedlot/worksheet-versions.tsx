@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, ErrorState, Input } from "@/components/ui";
 import { apiDownload, apiFetch, ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 interface Version {
   id: string; version_no: number; source: "upload" | "sync" | "restore" | "unpost"; filename: string | null; size_bytes: number;
@@ -108,7 +109,7 @@ export function WorksheetVersions() {
           <p>{w(shown.report).voided} weight(s) set aside · {w(shown.report).appended} added · {w(shown.report).restored} brought back · {w(shown.report).entry} entry weight(s) corrected</p>
           {(shown.report.weight_changes ?? []).slice(0, 12).map((c) => (
             <p key={c.tag} className="text-xs text-muted"><b>{c.tag}</b>
-              {c.void.map((x) => ` · remove ${x.date} ${x.kg}kg`).join("")}{c.append.map((x) => ` · add ${x.date} ${x.kg}kg`).join("")}{c.restore.map((x) => ` · bring back ${x.date} ${x.kg}kg`).join("")}
+              {c.void.map((x) => ` · remove ${formatDate(x.date)} ${x.kg}kg`).join("")}{c.append.map((x) => ` · add ${formatDate(x.date)} ${x.kg}kg`).join("")}{c.restore.map((x) => ` · bring back ${formatDate(x.date)} ${x.kg}kg`).join("")}
             </p>
           ))}
           {(shown.report.weight_changes?.length ?? 0) > 12 && <p className="text-xs text-muted">…and {(shown.report.weight_changes?.length ?? 0) - 12} more animals</p>}

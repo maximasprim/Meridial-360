@@ -6,6 +6,7 @@ import { Button, Card, ErrorState, Input, Modal, Select } from "@/components/ui"
 import { PencilIcon, TrashIcon } from "@/components/row-icons";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { EmployeeContact } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 const TYPES = [
   { value: "next_of_kin", label: "Next of kin", plural: "Next of kin" },
@@ -94,7 +95,7 @@ export function ContactsPanel({ employeeId, contacts, canEdit }: { employeeId: s
                         </p>
                         <p className="text-xs text-muted">
                           {[c.phone, c.alternative_phone, c.email].filter(Boolean).join(" · ") || "No phone recorded"}
-                          {c.date_of_birth ? ` · born ${c.date_of_birth}` : ""}
+                          {c.date_of_birth ? ` · born ${formatDate(c.date_of_birth)}` : ""}
                         </p>
                         {c.address && <p className="text-xs text-muted">{c.address}</p>}
                         {c.notes && <p className="text-xs text-muted">{c.notes}</p>}

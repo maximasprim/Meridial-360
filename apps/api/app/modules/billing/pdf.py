@@ -41,7 +41,7 @@ def render_subscription_receipt_pdf(
         Paragraph("Subscription payment receipt", styles["Heading2"]),
         Spacer(1, 4 * mm),
         Paragraph(f"Reference: {payment.provider_reference or payment.id}", small),
-        Paragraph(f"Date: {payment.initiated_at.strftime('%Y-%m-%d %H:%M')}", small),
+        Paragraph(f"Date: {payment.initiated_at.strftime('%d/%m/%Y %H:%M')}", small),
         Paragraph(f"Status: {status_label}", small),
         Spacer(1, 6 * mm),
     ]
@@ -53,7 +53,7 @@ def render_subscription_receipt_pdf(
         ["Payment method", payment.provider.upper()],
     ]
     if payment.completed_at:
-        table_data.append(["Completed", payment.completed_at.strftime("%Y-%m-%d %H:%M")])
+        table_data.append(["Completed", payment.completed_at.strftime("%d/%m/%Y %H:%M")])
 
     table = Table(table_data, colWidths=[60 * mm, 100 * mm])
     table.setStyle(TableStyle([

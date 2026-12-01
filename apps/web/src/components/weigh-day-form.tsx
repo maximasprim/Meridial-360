@@ -10,6 +10,7 @@ import {
 } from "@/app/admin/feedlot/offline-queue";
 import { analyseRows, blankRows, isBlankRow, MAX_WEIGHT_KG, parseWeight, parseWeightList, withTrailingBlank, type WeighRow } from "@/lib/weigh-rows";
 import { useCan, useMe } from "@/lib/use-auth";
+import { formatDate } from "@/lib/format";
 
 // One weigh-day form for the whole app: the Feedlot "Weigh day" tab and the Livestock page's "Record weights".
 // Tag and weight are separate boxes, one row per animal. Offline saving, preview and the result list are unchanged.
@@ -97,7 +98,7 @@ function WeighQueueSection({ q: { queue, online, notice, refreshQueue, sync } }:
           {queue.map((q) => (
             <div key={q.id} className="flex items-center justify-between gap-3 border-t border-hairline/60 py-2 text-sm">
               <div>
-                <span className="font-medium">{q.weighed_on}</span> · {q.entries.length} animals{q.scale_label ? ` · ${q.scale_label}` : ""}
+                <span className="font-medium">{formatDate(q.weighed_on)}</span> · {q.entries.length} animals{q.scale_label ? ` · ${q.scale_label}` : ""}
                 {q.status === "failed" ? <div className="text-xs text-clay">Rejected: {q.error}</div> : <div className="text-xs text-muted">Waiting for a connection</div>}
               </div>
               <div className="flex gap-2">

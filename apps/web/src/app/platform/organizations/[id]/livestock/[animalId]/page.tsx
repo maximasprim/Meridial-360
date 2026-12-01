@@ -10,6 +10,7 @@ import { Button, Card, ErrorState, EmptyState, StatusBadge } from "@/components/
 import { platformApiFetch, PlatformApiError } from "@/lib/platform-api";
 import { getModuleConfig } from "@/lib/platform-modules";
 import { usePlatformMe } from "@/lib/use-platform-auth";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 /** The animal's editable details, shown on the page so a saved edit is visible straight away. */
 const DETAIL_FIELDS: { key: string; label: string; money?: boolean }[] = [
@@ -158,7 +159,7 @@ function HealthTab({ query }: { query: ReturnType<typeof useQuery<Record<string,
             <p className="font-medium text-ink">{String(r.title)}</p>
             <StatusBadge status={String(r.record_type)} />
           </div>
-          <p className="mt-1 text-xs text-muted">{new Date(String(r.performed_at)).toLocaleString()}</p>
+          <p className="mt-1 text-xs text-muted">{formatDateTime(String(r.performed_at))}</p>
           {typeof r.diagnosis === "string" && r.diagnosis && <p className="mt-2 text-sm">Diagnosis: {r.diagnosis}</p>}
           {typeof r.medication === "string" && r.medication && (
             <p className="text-sm text-muted">Medication: {r.medication} {typeof r.dosage === "string" ? `(${r.dosage})` : ""}</p>
@@ -178,15 +179,15 @@ function BreedingTab({ query }: { query: ReturnType<typeof useQuery<Record<strin
       {query.data.map((r) => (
         <Card key={String(r.id)}>
           <div className="flex items-center justify-between">
-            <p className="font-medium text-ink capitalize">{String(r.method)} - mated {new Date(String(r.mating_date)).toLocaleDateString()}</p>
+            <p className="font-medium text-ink capitalize">{String(r.method)} - mated {formatDate(String(r.mating_date))}</p>
             <StatusBadge status={String(r.pregnancy_status)} />
           </div>
           {typeof r.expected_delivery_date === "string" && (
-            <p className="mt-1 text-sm text-muted">Expected delivery: {new Date(r.expected_delivery_date).toLocaleDateString()}</p>
+            <p className="mt-1 text-sm text-muted">Expected delivery: {formatDate(r.expected_delivery_date)}</p>
           )}
           {typeof r.actual_delivery_date === "string" && r.actual_delivery_date && (
             <p className="text-sm">
-              Delivered {new Date(r.actual_delivery_date).toLocaleDateString()}
+              Delivered {formatDate(r.actual_delivery_date)}
               {typeof r.offspring_count === "number" ? ` - ${r.offspring_count} offspring` : ""}
             </p>
           )}
@@ -214,7 +215,7 @@ function DairyTab({ query }: { query: ReturnType<typeof useQuery<Record<string, 
         <tbody>
           {query.data.map((r, i) => (
             <tr key={String(r.id)} className={i % 2 === 0 ? "bg-white/40" : "bg-white/70"}>
-              <td className="px-4 py-3">{new Date(String(r.production_date)).toLocaleDateString()}</td>
+              <td className="px-4 py-3">{formatDate(String(r.production_date))}</td>
               <td className="px-4 py-3 capitalize">{String(r.session)}</td>
               <td className="px-4 py-3">{String(r.quantity_liters)}</td>
               <td className="px-4 py-3">{r.rejected ? "Yes" : "No"}</td>

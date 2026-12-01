@@ -15,6 +15,7 @@ import {
 } from "@/components/analytics/tenant-cards";
 import { ApiError } from "@/lib/api";
 import { useCatalog } from "@/lib/use-catalog";
+import { formatDate } from "@/lib/format";
 
 const RANGES = [3, 6, 12, 24];
 
@@ -55,7 +56,7 @@ export default function ReportsPage() {
           <div>
             <h1 className="font-display text-2xl text-forest">Reports &amp; analytics</h1>
             <p className="text-sm text-muted">
-              {data ? `${data.start_date} to ${data.end_date} · ${data.timezone}` : "Everything about the farm, charted."}
+              {data ? `${formatDate(data.start_date)} to ${formatDate(data.end_date)} · ${data.timezone}` : "Everything about the farm, charted."}
               {isFetching && !isLoading && " · updating…"}
             </p>
           </div>

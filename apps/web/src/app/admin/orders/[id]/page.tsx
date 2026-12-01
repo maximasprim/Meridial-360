@@ -8,6 +8,7 @@ import { Can } from "@/components/can";
 import { Card, StatusBadge, ErrorState, Button, Input } from "@/components/ui";
 import { apiFetch, apiDownload, ApiError } from "@/lib/api";
 import type { Order, Customer, Animal, Invoice } from "@/lib/types";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 // Mirrors apps/api/app/modules/commerce/service.py's _ORDER_TRANSITIONS -
 // see the same disclaimer on the livestock detail page: this is a
@@ -82,7 +83,7 @@ export default function OrderDetailPage() {
           </div>
           <h1 className="font-display text-2xl text-forest">{customer?.name ?? "Order"}</h1>
           <p className="text-sm text-muted">
-            {customer?.email ?? customer?.phone ?? ""} · Placed {new Date(order.created_at).toLocaleDateString()}
+            {customer?.email ?? customer?.phone ?? ""} · Placed {formatDate(order.created_at)}
           </p>
         </div>
         <div className="text-right">
@@ -145,7 +146,7 @@ export default function OrderDetailPage() {
                     {event.from_status ? `${event.from_status.replace(/_/g, " ")} → ` : ""}
                     {event.to_status.replace(/_/g, " ")}
                   </p>
-                  <p className="text-xs text-muted">{new Date(event.changed_at).toLocaleString()}</p>
+                  <p className="text-xs text-muted">{formatDateTime(event.changed_at)}</p>
                   {event.reason && <p className="text-xs text-muted">{event.reason}</p>}
                 </li>
               ))}

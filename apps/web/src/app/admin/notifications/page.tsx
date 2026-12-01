@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Card, Button, ErrorState, EmptyState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { AppNotification } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
 
 const CATEGORIES = ["health", "inventory", "payments", "orders", "breeding"] as const;
 
@@ -119,7 +120,7 @@ export default function NotificationsPage() {
                 <div>
                   <p className="text-sm font-medium text-ink">{n.title}</p>
                   <p className="text-sm text-muted">{n.body}</p>
-                  <p className="mt-1 text-xs text-muted">{new Date(n.created_at).toLocaleString()}</p>
+                  <p className="mt-1 text-xs text-muted">{formatDateTime(n.created_at)}</p>
                 </div>
                 {!n.is_read && (
                   <Button variant="ghost" className="shrink-0 text-xs" onClick={() => markRead.mutate(n.id)}>

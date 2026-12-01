@@ -6,6 +6,7 @@ import { Button, Card, EmptyState, ErrorState, Input, Modal, Select } from "@/co
 import { apiFetch } from "@/lib/api";
 import { useCan } from "@/lib/use-auth";
 import { errMsg, money, StockRow, todayIso } from "./shared";
+import { formatDate } from "@/lib/format";
 
 interface Movement { id: string; date: string; product: string; type: string; kg: number; value: number | null; destination: string | null; reason: string | null }
 interface Customer { id: string; name: string }
@@ -60,7 +61,7 @@ export function StockTab() {
         {moves.error && <ErrorState message={errMsg(moves.error, "Failed to load movements")} />}
         <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
           {(moves.data ?? []).slice(0, 60).map((m) => (
-            <tr key={m.id} className="border-b border-hairline/60"><td className="py-1.5">{m.date}</td><td>{m.product}</td><td className="capitalize">{m.type.replace("_", " ")}</td>
+            <tr key={m.id} className="border-b border-hairline/60"><td className="py-1.5">{formatDate(m.date)}</td><td>{m.product}</td><td className="capitalize">{m.type.replace("_", " ")}</td>
               <td className={`text-right ${m.kg < 0 ? "text-clay" : "text-forest"}`}>{m.kg > 0 ? "+" : ""}{money(m.kg)} kg</td><td className="text-right">{m.value != null ? `KES ${money(m.value)}` : ""}</td>
               <td className="text-xs text-muted">{m.destination ?? m.reason ?? ""}</td></tr>))}</tbody></table></div>
         <p className="mt-2 text-xs text-muted">Movements are never edited. A mistake is corrected with a stock count.</p>

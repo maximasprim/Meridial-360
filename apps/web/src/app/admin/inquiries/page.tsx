@@ -7,6 +7,7 @@ import { Button, Card, EmptyState, ErrorState, TagChip } from "@/components/ui";
 import { ApiError, apiFetch, apiFetchAll } from "@/lib/api";
 import { whatsappLink } from "@/lib/shop-utils";
 import type { Inquiry, InquirySummary } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
 
 type Filter = "all" | Inquiry["status"];
 const TABS: { key: Filter; label: string }[] = [
@@ -74,7 +75,7 @@ export default function InquiriesPage() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-medium text-ink">{q.name}</p>
-                  <p className="text-xs text-muted">{new Date(q.created_at).toLocaleString()}</p>
+                  <p className="text-xs text-muted">{formatDateTime(q.created_at)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {q.listing_slug && <TagChip>{q.listing_slug}</TagChip>}

@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Button, Card, EmptyState, ErrorState, Input, Modal, Select, StatCard } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Asset } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 interface FuelRow { id: string; asset: string | null; date: string; litres: number; cost: number; cost_per_litre: number | null; meter_reading: number | null; purpose: string | null; activity: string | null; driver: string | null }
 interface Summary {
@@ -77,7 +78,7 @@ export default function FuelPage() {
           <Card>
             <h2 className="mb-3 font-display text-lg text-forest">Recent fills</h2>
             <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{logs.data.map((r) => (
-              <tr key={r.id} className="border-b border-hairline/60"><td className="py-1.5">{r.date}</td><td>{r.asset}</td><td className="text-right">{r.litres} L</td>
+              <tr key={r.id} className="border-b border-hairline/60"><td className="py-1.5">{formatDate(r.date)}</td><td>{r.asset}</td><td className="text-right">{r.litres} L</td>
                 <td className="text-right">KES {money(r.cost)}</td><td className="text-xs text-muted">{[r.activity, r.purpose, r.driver].filter(Boolean).join(" · ")}</td></tr>))}</tbody></table></div>
           </Card>
         </div>

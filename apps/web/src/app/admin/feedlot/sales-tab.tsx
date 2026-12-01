@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { TagRowsEditor } from "@/components/tag-rows-editor";
 import { analyseTagRows, blankTagRows, type TagRow } from "@/lib/tag-rows";
 import { ActiveAnimal, errMsg, kes, SaleBatch, todayIso } from "./shared";
+import { formatDate } from "@/lib/format";
 
 interface Customer { id: string; name: string }
 interface SalesResult { sold: number; results: { animal: string; status: string; amount?: number; detail?: string }[] }
@@ -58,7 +59,7 @@ export function SalesTab() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <Select label="Sale batch" value={batchId} onChange={(e) => { setBatchId(e.target.value); setResult(null); }}>
             <option value="">Choose…</option>
-            {(batches.data ?? []).map((b) => <option key={b.id} value={b.id}>Sale {b.batch_number} · {b.sold_on}</option>)}
+            {(batches.data ?? []).map((b) => <option key={b.id} value={b.id}>Sale {b.batch_number} · {formatDate(b.sold_on)}</option>)}
           </Select>
           <Select label="Customer (credit sale)" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
             <option value="">Cash sale / no customer</option>

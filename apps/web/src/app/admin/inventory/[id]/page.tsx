@@ -9,6 +9,7 @@ import { Card, Button, Input, Select, Modal, ErrorState } from "@/components/ui"
 import { apiFetch, ApiError } from "@/lib/api";
 import type { InventoryItem, StockMovement } from "@/lib/types";
 import { inventoryCategoryLabel } from "@/lib/taxonomy";
+import { formatDate } from "@/lib/format";
 
 const MOVEMENT_TYPES = [
   "purchase", "sale", "consumption", "transfer", "adjustment",
@@ -86,7 +87,7 @@ export default function InventoryItemDetailPage() {
             <tbody>
               {movementsQuery.data.map((m) => (
                 <tr key={m.id} className="border-b border-hairline/60 last:border-0">
-                  <td className="py-2">{new Date(m.moved_at).toLocaleDateString()}</td>
+                  <td className="py-2">{formatDate(m.moved_at)}</td>
                   <td className="py-2 capitalize">{m.movement_type.replace(/_/g, " ")}</td>
                   <td className={`py-2 font-medium ${Number(m.quantity) < 0 ? "text-clay" : "text-moss"}`}>
                     {Number(m.quantity) > 0 ? "+" : ""}

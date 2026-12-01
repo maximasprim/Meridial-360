@@ -8,6 +8,7 @@ import { PublicStoreNotice } from "@/components/public-store-notice";
 import { brandingBenefit } from "@/lib/billing-types";
 import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import type { SubscriptionOut, SubscriptionTierOut, SubscriptionPaymentOut } from "@/lib/billing-types";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 export default function BillingPage() {
   const queryClient = useQueryClient();
@@ -88,7 +89,7 @@ export default function BillingPage() {
             <span>{subscription.tier.public_store_included === false ? "No public store" : "Public store included"}</span>
             <span>{brandingBenefit(subscription.tier)}</span>
             {subscription.current_period_end && (
-              <span>Renews {new Date(subscription.current_period_end).toLocaleDateString()}</span>
+              <span>Renews {formatDate(subscription.current_period_end)}</span>
             )}
           </div>
         </Card>
@@ -183,7 +184,7 @@ export default function BillingPage() {
             <tbody>
               {paymentsQuery.data.map((p, i) => (
                 <tr key={p.id} className={i % 2 === 0 ? "bg-white/40" : "bg-white/70"}>
-                  <td className="px-4 py-3 text-muted">{new Date(p.initiated_at).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-muted">{formatDateTime(p.initiated_at)}</td>
                   <td className="px-4 py-3 text-ink">{p.currency} {p.amount.toLocaleString()}</td>
                   <td className="px-4 py-3 font-mono text-xs text-muted">{p.provider_reference || "-"}</td>
                   <td className="px-4 py-3">

@@ -2,6 +2,7 @@
 
 import { useElementWidth } from "@/components/charts/use-element-width";
 import { BAND_COLOR, BAND_LABEL, shortDate, type AnimalWeights, type Band } from "@/lib/weights-types";
+import { formatDate } from "@/lib/format";
 
 const DAY = 86_400_000;
 
@@ -40,7 +41,7 @@ export function WeightProgressChart({ data, height = 260 }: { data: AnimalWeight
   const px = (ms: number) => LEFT + ((ms - x0) / (x1 - x0)) * plotW;
   const py = (v: number) => TOP + plotH * (1 - (v - yMin) / (yMax - yMin || 1));
   const line = (arr: { x: number; y: number }[]) => arr.map((p, i) => `${i ? "L" : "M"}${px(p.x).toFixed(1)},${py(p.y).toFixed(1)}`).join(" ");
-  const xLabels = [x0, x0 + (x1 - x0) / 2, x1].map((ms) => new Date(ms).toISOString().slice(0, 10));
+  const xLabels = [x0, x0 + (x1 - x0) / 2, x1].map((ms) => formatDate(new Date(ms).toISOString().slice(0, 10)));
   const hasBatch = data.batch_avg.length > 0;
 
   return (

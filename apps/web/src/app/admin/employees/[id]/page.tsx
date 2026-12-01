@@ -15,6 +15,7 @@ import { ProfileSection, type FieldDef } from "@/components/employees/profile-se
 import { ContactsPanel } from "@/components/employees/contacts-panel";
 import { DocumentsPanel, daysUntil } from "@/components/employees/documents-panel";
 import type { Employee, EmployeeDetail, WorkShift } from "@/lib/types";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 const opt = (...values: string[]) => values.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) }));
 const kes = (v: unknown) => (v === null || v === undefined || v === "" ? null : `KES ${Number(v).toLocaleString()}`);
@@ -297,7 +298,7 @@ export default function EmployeeDetailPage() {
                     {event.from_status ? `${event.from_status.replace(/_/g, " ")} → ` : ""}
                     {event.to_status.replace(/_/g, " ")}
                   </p>
-                  <p className="text-xs text-muted">{new Date(event.changed_at).toLocaleString()}</p>
+                  <p className="text-xs text-muted">{formatDateTime(event.changed_at)}</p>
                   {event.reason && <p className="text-xs text-muted">{event.reason}</p>}
                 </li>
               ))}
@@ -326,7 +327,7 @@ export default function EmployeeDetailPage() {
             <ul className="space-y-2 text-sm">
               {shiftsQuery.data.map((s) => (
                 <li key={s.id} className="flex justify-between border-b border-hairline/60 pb-2">
-                  <span className="text-ink">{s.shift_date}</span>
+                  <span className="text-ink">{formatDate(s.shift_date)}</span>
                   <span className="text-muted">{s.start_time ?? "-"}{s.end_time ? ` – ${s.end_time}` : ""}</span>
                 </li>
               ))}

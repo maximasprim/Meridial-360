@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { Button, Card, EmptyState, ErrorState, Input, Modal, Select, StatusBadge } from "@/components/ui";
 import { apiDownload, apiFetch, ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 interface Course { id: string; title: string; duration_days: number; fee: number; capacity: number | null; trainer: string | null }
 interface Session {
@@ -79,7 +80,7 @@ export default function TrainingPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {sessions.data?.map((x) => (
           <Card key={x.id} className="space-y-2">
-            <div className="flex items-center justify-between"><span className="text-xs text-muted">{x.start_date}{x.end_date !== x.start_date ? ` → ${x.end_date}` : ""}</span><StatusBadge status={x.status} /></div>
+            <div className="flex items-center justify-between"><span className="text-xs text-muted">{formatDate(x.start_date)}{x.end_date !== x.start_date ? ` → ${formatDate(x.end_date)}` : ""}</span><StatusBadge status={x.status} /></div>
             <p className="font-display text-lg text-forest">{x.course_title}</p>
             <p className="text-sm text-muted">{x.venue ?? "No venue"} · KES {kes(x.fee)}</p>
             <p className="text-sm">{x.enrolled} enrolled{x.capacity ? ` of ${x.capacity}` : ""} · KES {kes(x.fees_charged)} billed</p>

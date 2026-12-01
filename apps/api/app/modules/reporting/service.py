@@ -333,7 +333,7 @@ async def animal_profitability_breakdown(
             bits = []
             if exit_row.exit_weight_kg is not None and exit_row.price_per_kg is not None:
                 bits.append(f"{float(exit_row.exit_weight_kg):g} kg x KES {float(exit_row.price_per_kg):g}/kg")
-            bits.append(f"sold {exit_row.exit_date.isoformat()}")
+            bits.append(f"sold {exit_row.exit_date.strftime('%d/%m/%Y')}")
             if sale_batch is not None:
                 bits.append(f"sale batch {sale_batch.batch_number}")
             note = ", ".join(bits)

@@ -16,6 +16,7 @@ import { Card, TagChip, StatusBadge, ErrorState, Button, Modal, Input, Select, T
 import { apiFetch, apiDownload, getAccessToken, API_BASE, ApiError } from "@/lib/api";
 import type { Animal, AnimalEvent, HealthRecord, WeightRecord, BreedingRecord, MilkRecord, Farm, Movement } from "@/lib/types";
 import { clsx } from "clsx";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 const ALL_TABS = ["Overview", "Timeline", "Health", "Weights", "Breeding", "Dairy", "Movements"] as const;
 type Tab = (typeof ALL_TABS)[number];
@@ -357,7 +358,7 @@ export default function AnimalDetailPage() {
                   <p className="text-sm font-medium capitalize text-ink">
                     {event.event_type.replace(/[_:]/g, " ")}
                   </p>
-                  <p className="text-xs text-muted">{new Date(event.event_at).toLocaleString()}</p>
+                  <p className="text-xs text-muted">{formatDateTime(event.event_at)}</p>
                 </li>
               ))}
             </ol>
@@ -385,14 +386,14 @@ export default function AnimalDetailPage() {
                       <p className="text-sm font-medium capitalize text-ink">
                         {record.record_type.replace(/_/g, " ")} - {record.title}
                       </p>
-                      <p className="text-xs text-muted">{new Date(record.performed_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted">{formatDate(record.performed_at)}</p>
                     </div>
                     {record.description && <p className="mt-1 text-sm text-muted">{record.description}</p>}
                     <div className="mt-1 flex gap-4 text-xs text-muted">
                       {record.cost && <span>Cost: KES {Number(record.cost).toLocaleString()}</span>}
                       {record.follow_up_date && (
                         <span>
-                          Follow-up: {record.follow_up_date}
+                          Follow-up: {formatDate(record.follow_up_date)}
                           {record.follow_up_completed ? " (done)" : ""}
                         </span>
                       )}
@@ -457,7 +458,7 @@ export default function AnimalDetailPage() {
                 <tbody>
                   {weightsQuery.data.map((w) => (
                     <tr key={w.id} className="border-b border-hairline/60 last:border-0">
-                      <td className="whitespace-nowrap py-2 pr-3">{new Date(w.recorded_at).toLocaleDateString()}</td>
+                      <td className="whitespace-nowrap py-2 pr-3">{formatDate(w.recorded_at)}</td>
                       <td className="whitespace-nowrap py-2 pr-3 font-medium text-ink">{w.weight_kg} kg</td>
                       <td className="whitespace-nowrap py-2 pr-3 text-muted">
                         {w.average_daily_gain ? `${w.average_daily_gain} kg/day` : "-"}
@@ -473,7 +474,7 @@ export default function AnimalDetailPage() {
                   <li key={w.id} className="py-3 first:pt-0 last:pb-0">
                     <div className="flex items-baseline justify-between gap-3">
                       <span className="text-lg font-medium text-ink">{w.weight_kg} kg</span>
-                      <span className="text-xs text-muted">{new Date(w.recorded_at).toLocaleDateString()}</span>
+                      <span className="text-xs text-muted">{formatDate(w.recorded_at)}</span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
                       {w.average_daily_gain ? `Gain ${w.average_daily_gain} kg/day` : "No gain figure yet"}
@@ -512,18 +513,18 @@ export default function AnimalDetailPage() {
               <Card key={record.id}>
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-sm font-medium capitalize text-ink">
-                    {record.method.replace(/_/g, " ")} - {record.mating_date}
+                    {record.method.replace(/_/g, " ")} - {formatDate(record.mating_date)}
                   </p>
                   <StatusBadge status={record.pregnancy_status} />
                 </div>
                 {record.expected_delivery_date && (
-                  <p className="text-xs text-muted">Expected delivery: {record.expected_delivery_date}</p>
+                  <p className="text-xs text-muted">Expected delivery: {formatDate(record.expected_delivery_date)}</p>
                 )}
                 {record.pregnancy_checks.length > 0 && (
                   <ul className="mt-2 space-y-1 text-xs text-muted">
                     {record.pregnancy_checks.map((c) => (
                       <li key={c.id}>
-                        {c.check_date}: <span className="capitalize">{c.result.replace(/_/g, " ")}</span>
+                        {formatDate(c.check_date)}: <span className="capitalize">{c.result.replace(/_/g, " ")}</span>
                       </li>
                     ))}
                   </ul>
@@ -605,7 +606,7 @@ export default function AnimalDetailPage() {
                 <tbody>
                   {milkQuery.data.map((m) => (
                     <tr key={m.id} className="border-b border-hairline/60 last:border-0">
-                      <td className="py-2">{m.production_date}</td>
+                      <td className="py-2">{formatDate(m.production_date)}</td>
                       <td className="py-2 capitalize">{m.session}</td>
                       <td className="py-2 font-medium text-ink">
                         {m.quantity_liters} L {m.rejected && <span className="text-clay">(rejected)</span>}
@@ -643,7 +644,7 @@ export default function AnimalDetailPage() {
                     <p className="text-sm font-medium text-ink">
                       {m.from_location_id ? "Moved to new location" : "Initial location assigned"}
                     </p>
-                    <p className="text-xs text-muted">{new Date(m.moved_at).toLocaleString()}</p>
+                    <p className="text-xs text-muted">{formatDateTime(m.moved_at)}</p>
                     {m.reason && <p className="text-xs text-muted">{m.reason}</p>}
                   </li>
                 ))}

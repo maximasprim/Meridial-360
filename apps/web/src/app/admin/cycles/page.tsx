@@ -8,6 +8,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { useCycle } from "@/lib/cycle-context";
 import { useCan } from "@/lib/use-auth";
 import { ENTERPRISES, type AssignReport, type CompareRow, type CyclePreferences, type CycleSummary, type ProductionCycle } from "@/lib/cycle-types";
+import { formatDate } from "@/lib/format";
 
 const money = (n: number | null | undefined) => (n === null || n === undefined ? "-" : new Intl.NumberFormat("en-KE", { maximumFractionDigits: 0 }).format(n));
 const num = (n: number | null | undefined, d = 2) => (n === null || n === undefined ? "-" : n.toFixed(d));
@@ -84,7 +85,7 @@ export default function CyclesPage() {
                   onChange={(e) => setPicked(e.target.checked ? [...picked, c.id].slice(-6) : picked.filter((x) => x !== c.id))} /></td>
                 <td className="px-3 font-medium">{c.name}{cycleId === c.id && <span className="ml-2 text-xs text-brass-dark">(selected)</span>}</td>
                 <td className="capitalize">{c.enterprise}</td><td><Pill status={c.status} /></td>
-                <td className="whitespace-nowrap text-xs text-muted">{c.start_date ?? "-"} → {c.end_date ?? (c.status === "closed" ? "-" : "open")}</td>
+                <td className="whitespace-nowrap text-xs text-muted">{formatDate(c.start_date, "-")} → {c.end_date ? formatDate(c.end_date) : c.status === "closed" ? "-" : "open"}</td>
                 <td className="text-right">{c.head_registered}</td><td className="text-right">{c.head_active}</td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right">
                   <button className="mr-3 text-xs text-forest underline" onClick={() => setOpenId(openId === c.id ? null : c.id)}>{openId === c.id ? "Hide" : "Summary"}</button>
@@ -196,7 +197,7 @@ function CycleDetail({ cycle, onChanged }: { cycle: ProductionCycle; onChanged: 
               <Rows rows={[["Income", d.finance.income], ["Expenses", d.finance.expense], ["Net", d.finance.net]]} />
               {d.finance.shared_in_window && (
                 <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">
-                  Not included above: KES {money(d.finance.shared_in_window.expense)} of expenses dated {d.finance.shared_in_window.from} to {d.finance.shared_in_window.to} that are in no cycle (salaries, lease&hellip;).
+                  Not included above: KES {money(d.finance.shared_in_window.expense)} of expenses dated {formatDate(d.finance.shared_in_window.from)} to {formatDate(d.finance.shared_in_window.to)} that are in no cycle (salaries, lease&hellip;).
                   {d.finance.shared_in_window.estimated_share_of_expense !== undefined && <> Estimated share for this cycle: <strong>KES {money(d.finance.shared_in_window.estimated_share_of_expense)}</strong> ({d.finance.shared_in_window.method}).</>}
                 </p>)}
               <TopList title="Expenses by category" data={d.finance.expense_by_category} />
@@ -311,7 +312,7 @@ function Adopt({ cycle, onDone }: { cycle: ProductionCycle; onDone: () => void }
               {candidates.length === 0 ? <p className="text-sm text-muted">Every batch is already in this cycle.</p> : (
                 <ul className="max-h-48 space-y-1 overflow-y-auto text-sm">{candidates.map((b) => (
                   <li key={b.id}><label className="flex items-center gap-2"><input type="checkbox" checked={batches.includes(b.id)} onChange={(e) => setBatches(e.target.checked ? [...batches, b.id] : batches.filter((x) => x !== b.id))} />
-                    {b.name} · {b.head_registered} bulls · delivered {b.delivered_on}{b.production_cycle_id && <span className="text-xs text-brass-dark"> (currently in another cycle)</span>}</label></li>))}</ul>)}
+                    {b.name} · {b.head_registered} bulls · delivered {formatDate(b.delivered_on)}{b.production_cycle_id && <span className="text-xs text-brass-dark"> (currently in another cycle)</span>}</label></li>))}</ul>)}
             </div>)}
           <div>
             <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={useDates} onChange={(e) => setUseDates(e.target.checked)} /> Also tag untagged records dated within a window</label>

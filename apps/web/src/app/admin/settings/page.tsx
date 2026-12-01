@@ -7,6 +7,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Card, Button, Input, ErrorState, StatusBadge } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { OrganizationSettings } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
 
 interface EmailOutboxEntry {
   id: string;
@@ -168,7 +169,7 @@ export default function SettingsPage() {
                     <td className="px-4 py-3 text-muted">{e.subject}</td>
                     <td className="px-4 py-3 uppercase text-muted">{e.provider}</td>
                     <td className="px-4 py-3"><StatusBadge status={e.accepted ? "sent" : "failed"} /></td>
-                    <td className="px-4 py-3 text-muted">{new Date(e.sent_at).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-muted">{formatDateTime(e.sent_at)}</td>
                   </tr>
                 ))}
               </tbody>

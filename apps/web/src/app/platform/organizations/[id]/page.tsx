@@ -14,6 +14,7 @@ import { platformApiFetch, PlatformApiError } from "@/lib/platform-api";
 import { usePlatformMe } from "@/lib/use-platform-auth";
 import { PLATFORM_MODULES } from "@/lib/platform-modules";
 import type { OrganizationSummaryOut, PlatformPlan, TenantCatalogSettings } from "@/lib/platform-types";
+import { formatDate } from "@/lib/format";
 
 /** "Livestock: 3 species" / "Livestock: all species" / "Livestock: off". */
 function catalogSummary(module: string, enabled: boolean, list: string[] | null, noun: string): string {
@@ -214,7 +215,7 @@ export default function OrganizationDetailPage() {
           <p className="mt-2 text-xs text-muted">
             Takes effect immediately, with no payment. If the period has already ended it is extended by 30 days. A plan the
             organization already exceeds (users or animals) is refused.
-            {org.subscription_period_end ? ` Current period ends ${new Date(org.subscription_period_end).toLocaleDateString()}.` : ""}
+            {org.subscription_period_end ? ` Current period ends ${formatDate(org.subscription_period_end)}.` : ""}
           </p>
           {planMsg && <p className="mt-2 text-sm text-forest">{planMsg}</p>}
         </Card>
@@ -244,7 +245,7 @@ export default function OrganizationDetailPage() {
       </Link>
 
       <p className="mt-6 text-xs text-muted">
-        Created {new Date(org.created_at).toLocaleDateString()}.
+        Created {formatDate(org.created_at)}.
       </p>
 
       {/* Superadmins work through the Tenant workspace panel above, which covers every menu. Viewer admins cannot

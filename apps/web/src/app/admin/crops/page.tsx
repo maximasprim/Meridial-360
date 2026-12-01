@@ -11,6 +11,7 @@ import { useCatalog } from "@/lib/use-catalog";
 import { ModuleDisabledNotice } from "@/components/module-disabled-notice";
 import { CropMoneyTools } from "@/components/crop-money-tools";
 import type { CropPlanting, Farm, BulkImportResult } from "@/lib/types";
+import { formatDate } from "@/lib/format";
 
 export default function CropsListPage() {
   const [importOpen, setImportOpen] = useState(false);
@@ -74,7 +75,7 @@ export default function CropsListPage() {
                     {planting.variety ? ` · ${planting.variety}` : ""}
                     {planting.is_perennial && <span className="ml-1 text-xs text-muted">(bearing)</span>}
                   </td>
-                  <td className="px-4 py-3">{new Date(planting.planting_date).toLocaleDateString()}</td>
+                  <td className="px-4 py-3">{formatDate(planting.planting_date)}</td>
                   <td className="px-4 py-3">
                     {planting.area_size ? `${planting.area_size} ${planting.area_unit}` : "-"}
                   </td>

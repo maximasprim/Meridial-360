@@ -6,12 +6,13 @@ import { Button, Input, Select, Textarea, Modal, ErrorState, EmptyState, StatusB
 import { platformApiFetch, PlatformApiError } from "@/lib/platform-api";
 import { editFieldsFor, singularLabel, type ModuleConfig, type ModuleField } from "@/lib/platform-modules";
 import { buildPatch, toFormValues, type EditField } from "@/lib/edit-configs";
+import { formatDate } from "@/lib/format";
 
 function formatCell(value: unknown, format?: string): React.ReactNode {
   if (value === null || value === undefined || value === "") return <span className="text-muted">-</span>;
   if (format === "badge") return <StatusBadge status={String(value)} />;
   if (format === "shortid") return <span className="font-mono text-xs">{String(value).slice(0, 8).toUpperCase()}</span>;
-  if (format === "date") return new Date(String(value)).toLocaleDateString();
+  if (format === "date") return formatDate(String(value));
   if (format === "currency") return `KES ${Number(value).toLocaleString()}`;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "object") return <span className="font-mono text-xs">{JSON.stringify(value)}</span>;

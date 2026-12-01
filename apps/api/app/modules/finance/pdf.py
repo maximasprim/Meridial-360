@@ -44,7 +44,7 @@ def render_invoice_pdf(invoice: Invoice, order: Order, customer: Customer, organ
         Spacer(1, 4 * mm),
         Paragraph(f"Bill to: {customer.name}", small),
         Paragraph(customer.email or customer.phone or "", small),
-        Paragraph(f"Issued: {invoice.issued_at.strftime('%Y-%m-%d')}", small),
+        Paragraph(f"Issued: {invoice.issued_at.strftime('%d/%m/%Y')}", small),
         Paragraph(f"Order: {order.id}", small),
         Spacer(1, 6 * mm),
     ]

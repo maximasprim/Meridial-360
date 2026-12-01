@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { Card, EmptyState, ErrorState } from "@/components/ui";
 import { apiFetchAll, ApiError } from "@/lib/api";
 import type { AuditLogEntry } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
 
 /** The API pages 100 at a time; 10 pages = the latest 1,000 entries. */
 const PAGE_SIZE = 100;
@@ -85,7 +86,7 @@ export default function AuditLogPage() {
                 const expanded = open === e.id;
                 return (
                   <tr key={e.id} className="border-b border-hairline/60 align-top last:border-0">
-                    <td className="whitespace-nowrap px-4 py-3 text-muted">{new Date(e.created_at).toLocaleString()}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDateTime(e.created_at)}</td>
                     <td className="px-4 py-3">{e.user_name ?? <span className="text-muted">System / platform support</span>}</td>
                     <td className="px-4 py-3 capitalize">{human(e.action)}</td>
                     <td className="px-4 py-3">

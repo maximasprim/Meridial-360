@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { Button, Card, EmptyState, ErrorState, Input, Modal, Select, StatusBadge } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 interface Group {
   id: string; code: string; name: string; species: string; purpose: string | null; start_date: string;
@@ -68,7 +69,7 @@ export default function GroupsPage() {
           <Card key={x.id} className="space-y-2">
             <div className="flex items-center justify-between"><span className="font-mono text-sm">{x.code}</span><StatusBadge status={x.status} /></div>
             <p className="font-display text-lg text-forest">{x.name}</p>
-            <p className="text-sm text-muted">{x.species}{x.purpose ? ` · ${x.purpose}` : ""} · since {x.start_date}</p>
+            <p className="text-sm text-muted">{x.species}{x.purpose ? ` · ${x.purpose}` : ""} · since {formatDate(x.start_date)}</p>
             <p className="text-2xl font-display text-forest">{x.current_count}<span className="text-sm text-muted"> / {x.initial_count} head</span></p>
             <div className="flex gap-2">
               {x.status === "active" && <Button variant="ghost" onClick={() => { setError(null); setRecFor(x); }}>Record</Button>}

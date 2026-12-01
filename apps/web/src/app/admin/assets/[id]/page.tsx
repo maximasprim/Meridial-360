@@ -11,6 +11,7 @@ import { Card, StatusBadge, ErrorState, Button, Input, Select, Modal } from "@/c
 import { apiFetch, ApiError } from "@/lib/api";
 import type { AssetDetail } from "@/lib/types";
 import { assetCategoryLabel, assetCategoryOfType, assetTypeLabel } from "@/lib/taxonomy";
+import { formatDate } from "@/lib/format";
 
 const MAINTENANCE_TYPES = ["service", "repair", "inspection"] as const;
 const DISPOSAL_LABEL: Record<string, string> = { sold: "Sold", scrapped: "Scrapped", donated: "Donated", lost: "Lost or stolen" };
@@ -162,7 +163,7 @@ export default function AssetDetailPage() {
             <h2 className="mb-3 font-display text-lg text-forest">Disposal</h2>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
               <div><dt className="text-muted">How</dt><dd className="text-ink">{asset.disposal_method ? DISPOSAL_LABEL[asset.disposal_method] ?? asset.disposal_method : "Not recorded"}</dd></div>
-              <div><dt className="text-muted">Date</dt><dd className="text-ink">{asset.disposed_on ?? "-"}</dd></div>
+              <div><dt className="text-muted">Date</dt><dd className="text-ink">{formatDate(asset.disposed_on, "-")}</dd></div>
               <div><dt className="text-muted">Sale price</dt><dd className="text-ink">{asset.disposal_proceeds ? kes(asset.disposal_proceeds) : "-"}</dd></div>
               <div><dt className="text-muted">Book value then</dt><dd className="text-ink">{asset.disposal_book_value ? kes(asset.disposal_book_value) : "-"}</dd></div>
               {asset.disposal_gain_loss != null && (
@@ -177,7 +178,7 @@ export default function AssetDetailPage() {
           <h2 className="mb-3 font-display text-lg text-forest">Details</h2>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-muted">Condition</dt><dd className="capitalize text-ink">{asset.condition}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted">Acquisition date</dt><dd className="text-ink">{asset.acquisition_date ?? "-"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Acquisition date</dt><dd className="text-ink">{formatDate(asset.acquisition_date, "-")}</dd></div>
             <div className="flex justify-between"><dt className="text-muted">Acquisition cost</dt><dd className="text-ink">{asset.acquisition_cost ? `KES ${Number(asset.acquisition_cost).toLocaleString()}` : "-"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted">Useful life</dt><dd className="text-ink">{asset.useful_life_years ? `${asset.useful_life_years} years` : "-"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted">Serial number</dt><dd className="text-ink">{asset.serial_number ?? "-"}</dd></div>
@@ -216,7 +217,7 @@ export default function AssetDetailPage() {
                     <span className="capitalize text-ink">{r.maintenance_type} - {r.description}</span>
                     <span className="text-muted">{r.cost ? `KES ${Number(r.cost).toLocaleString()}` : "-"}</span>
                   </div>
-                  <p className="text-xs text-muted">{r.maintenance_date}</p>
+                  <p className="text-xs text-muted">{formatDate(r.maintenance_date)}</p>
                 </li>
               ))}
             </ul>

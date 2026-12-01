@@ -12,6 +12,7 @@ import { IN_PROGRESS, OrderProgress, PAID_OR_BEYOND } from "@/components/order-p
 import { apiFetch, getAccessToken, clearTokens, ApiError } from "@/lib/api";
 import type { MyAccount, MyOrder } from "@/lib/types";
 import welcomeBg from "../../../../../public/images/banner.jpg";
+import { formatDate } from "@/lib/format";
 
 const kes = (n: number) => `KES ${n.toLocaleString()}`;
 type Filter = "all" | "active" | "past";
@@ -192,7 +193,7 @@ export default function CustomerAccountPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="text-sm font-medium text-ink">
-                              {new Date(order.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+                              {formatDate(order.created_at)}
                               <span className="font-normal text-muted"> · {order.items.length} animal{order.items.length === 1 ? "" : "s"}</span>
                             </p>
                             <p className="font-display text-lg text-forest">{kes(Number(order.total_amount))}</p>
