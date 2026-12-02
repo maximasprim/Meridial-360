@@ -35,7 +35,7 @@ SALE_REF = "feedlot_sale"
 ACQUISITION_REF = "animal"
 ACQUISITION_CATEGORY = "livestock_acquisition"
 # Ledger rows of these kinds are produced by the system itself and are never "manual".
-_SYSTEM_REFS = (SALE_REF, "order", "account_payment", ACQUISITION_REF)
+_SYSTEM_REFS = (SALE_REF, "feedlot_sale_void", "order", "account_payment", ACQUISITION_REF)   # void = a reversed sale (batch_management.py)
 SAMPLE_LIMIT = 25
 # A real catch-up run commits every CHUNK postings (a timeout then costs at most one chunk, and the transaction is
 # never open for minutes) and holds a per-organisation advisory lock so two syncs can never run side by side.

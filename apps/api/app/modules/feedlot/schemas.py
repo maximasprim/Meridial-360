@@ -205,3 +205,29 @@ class CostingDocumentOut(BaseModel):
     computed: dict[str, Any] | None = None
     production_cycle_id: uuid.UUID | None = None
     updated_at: datetime
+
+
+class TransferAnimalsRequest(BaseModel):
+    to_batch_id: uuid.UUID
+    animal_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class RemoveAnimalsRequest(BaseModel):
+    animal_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class ReverseExitRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class EditSaleRequest(BaseModel):
+    """Only the fields that are sent change. customer_id: null makes it a cash sale; sale_batch_id: null takes it out of its batch."""
+    reason: str = Field(min_length=3, max_length=200)
+    exit_weight_kg: Decimal | None = Field(default=None, gt=0, le=2000)
+    price_per_kg: Decimal | None = Field(default=None, gt=0)
+    customer_id: uuid.UUID | None = None
+    salesperson: str | None = Field(default=None, max_length=120)
+    sale_batch_id: uuid.UUID | None = None
+

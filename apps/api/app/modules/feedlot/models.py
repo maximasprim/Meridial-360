@@ -173,3 +173,30 @@ class WorksheetVersion(Base, UUIDPKMixin):
     restored_from_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class FeedlotExitReversal(Base, UUIDPKMixin):
+    """Append-only record of an exit (sale / cull / death) that was reversed: the exit as it stood, who reversed it, when
+    and why. Also remembers the exit's production cycle so its original ledger rows and their reversing rows keep
+    resolving to that cycle after the exit row is gone (cycles/resolve.py)."""
+    __tablename__ = "feedlot_exit_reversals"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    exit_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    animal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    intake_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    production_cycle_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    sale_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    exit_type: Mapped[str] = mapped_column(String(16))
+    exit_date: Mapped[date] = mapped_column(Date)
+    exit_weight_kg: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    price_per_kg: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    amount: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    salesperson: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    exit_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    restored_status: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(16), default="reversed")          # reversed | edited
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reversed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

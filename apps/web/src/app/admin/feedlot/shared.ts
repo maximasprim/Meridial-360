@@ -39,3 +39,29 @@ export function parseTagLines(text: string, allowPrice = false): { rows: ParsedL
   const dup = rows.filter((r) => (seen.has(r.tag) ? true : (seen.add(r.tag), false))).map((r) => `${r.tag} (listed twice)`);
   return { rows, bad: [...bad, ...dup] };
 }
+
+/** One animal in an intake batch (GET /feedlot/intake-batches/{id}/animals). */
+export interface BatchAnimalExit {
+  exit_id: string; exit_type: "sold" | "culled" | "died"; exit_date: string; exit_weight_kg: number | null; price_per_kg: number | null;
+  amount: number; reason: string | null; sale_batch_id: string | null; sale_batch_number: number | null;
+}
+export interface IntakeBatchAnimal {
+  animal_id: string; tag: string; ear_tag: string | null; status: string; entry_weight_kg: number | null; current_weight_kg: number | null;
+  received_on: string; exit: BatchAnimalExit | null;
+}
+export interface IntakeBatchAnimals {
+  batch_id: string; name: string; head_purchased: number; head_registered: number; head_exited: number; head_on_farm: number;
+  animals: IntakeBatchAnimal[];
+}
+/** One sold animal in a sale batch (GET /feedlot/sale-batches/{id}/animals). */
+export interface SaleBatchAnimal {
+  exit_id: string; animal_id: string; tag: string; exit_type: string; exit_date: string; exit_weight_kg: number | null; price_per_kg: number | null;
+  amount: number; customer_id: string | null; customer_name: string | null; salesperson: string | null; payment: "cash" | "credit";
+  settled_amount: number; locked_reason: string | null; intake_batch_id: string | null; intake_batch_name: string | null;
+}
+export interface SaleBatchAnimals {
+  batch_id: string; batch_number: number; sold_on: string; head_sold: number; total_weight_kg: number; total_amount: number;
+  animals: SaleBatchAnimal[];
+}
+/** Everything a money-affecting change can touch, so the screens that show it refresh. */
+export const MONEY_KEYS = ["feedlot", "receivables", "finance-summary", "finance-transactions", "livestock", "customers"];

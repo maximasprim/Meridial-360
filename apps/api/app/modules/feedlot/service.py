@@ -386,6 +386,13 @@ async def list_weigh_sessions(db, org_id, limit: int = 100, cycle: CycleSel | No
 
 
 # ------------------------------------------------------------------------ exits
+async def get_exit(db, org_id, exit_id) -> FeedlotExit:
+    ex = (await db.execute(select(FeedlotExit).where(FeedlotExit.id == exit_id, FeedlotExit.organization_id == org_id))).scalar_one_or_none()
+    if not ex:
+        raise _404("Exit")
+    return ex
+
+
 async def _resolve_animal(db, org_id, animal_number=None, animal_id=None) -> Animal | None:
     q = select(Animal).where(Animal.organization_id == org_id)
     q = q.where(Animal.id == animal_id) if animal_id else q.where(Animal.animal_number == animal_number)

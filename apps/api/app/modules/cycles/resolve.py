@@ -23,7 +23,7 @@ from app.modules.cycles.deps import CycleSel, cond
 from app.modules.commerce.models import OrderItem
 from app.modules.crops.models import CropCost, CropPlanting, CropSale
 from app.modules.fodder.models import FodderCost, FodderCycle, FodderHarvest, FodderMovement
-from app.modules.feedlot.models import FeedlotAnimal, FeedlotExit, IntakeBatch, SaleBatch
+from app.modules.feedlot.models import FeedlotAnimal, FeedlotExit, FeedlotExitReversal, IntakeBatch, SaleBatch
 from app.modules.finance.models import FinanceTransaction
 from app.modules.inventory.models import StockMovement
 from app.modules.receivables.models import AccountEntry
@@ -48,12 +48,17 @@ def animal_ids_in(org_id: uuid.UUID, sel: CycleSel):
 
 
 def exit_cycle(exit_id_col):
-    ex, fa, ib = aliased(FeedlotExit), aliased(FeedlotAnimal), aliased(IntakeBatch)
-    return (select(ib.production_cycle_id)
+    """Cycle of an exit (sale / cull / death). A REVERSED exit no longer has a row, so its cycle is read from the
+    reversal record instead: the sale's original ledger rows and the rows that reversed them then stay in the same
+    cycle and net to zero there (feedlot/batch_management.py)."""
+    ex, fa, ib, rv = aliased(FeedlotExit), aliased(FeedlotAnimal), aliased(IntakeBatch), aliased(FeedlotExitReversal)
+    live = (select(ib.production_cycle_id)
             .select_from(ex)
             .join(fa, fa.animal_id == ex.animal_id)
             .join(ib, ib.id == fa.intake_batch_id)
             .where(ex.id == exit_id_col).scalar_subquery())
+    reversed_ = select(rv.production_cycle_id).where(rv.exit_id == exit_id_col).limit(1).scalar_subquery()
+    return func.coalesce(live, reversed_)
 
 
 # --------------------------------------------------------------------------- receivables
@@ -92,7 +97,7 @@ def planting_cycle(planting_id_col):
 def entry_cycle(entry=AccountEntry):
     """Effective cycle of a customer-account entry."""
     return func.coalesce(entry.production_cycle_id, case(
-        (entry.reference_type == "feedlot_sale", exit_cycle(entry.reference_id)),
+        (entry.reference_type.in_(("feedlot_sale", "feedlot_sale_void")), exit_cycle(entry.reference_id)),
         (entry.reference_type == "crop_sale", crop_record_cycle(CropSale, entry.reference_id)),
         (entry.reference_type == "fodder_sale", fodder_movement_cycle_by_id(entry.reference_id)),
         else_=None))
@@ -114,7 +119,7 @@ def ledger_cycle(T=FinanceTransaction):
     crop_order = (select(cp.production_cycle_id).select_from(oi2).join(cp, cp.id == oi2.crop_planting_id)
                   .where(oi2.order_id == T.reference_id).limit(1).scalar_subquery())
     return func.coalesce(T.production_cycle_id, case(
-        (T.reference_type == "feedlot_sale", exit_cycle(T.reference_id)),
+        (T.reference_type.in_(("feedlot_sale", "feedlot_sale_void")), exit_cycle(T.reference_id)),
         (T.reference_type == "animal", animal_cycle(T.reference_id)),
         (T.reference_type == "account_payment", pay),
         (T.reference_type == "order", func.coalesce(order, crop_order)),

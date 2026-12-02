@@ -1,12 +1,13 @@
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.modules.feedlot import schemas, service
-from app.modules.identity.deps import require_any_permission, require_permission
+from app.modules.feedlot import batch_management, schemas, service
+from app.modules.identity.deps import get_current_user, require_any_permission, require_permission
+from app.modules.identity.service import get_user_permissions
 from app.modules.identity.models import User
 from app.modules.cycles.deps import CycleSel, cycle_filter
 
@@ -52,6 +53,23 @@ async def link_animals(batch_id: uuid.UUID, req: schemas.LinkExistingRequest,
     return await service.link_existing_animals(db, user.organization_id, batch, req)
 
 
+@router.get("/intake-batches/{batch_id}/animals")
+async def intake_batch_animals(batch_id: uuid.UUID, user: User = Depends(require_permission("feedlot.read")), db: AsyncSession = Depends(get_db)):
+    return await batch_management.intake_batch_animals(db, user.organization_id, batch_id)
+
+
+@router.post("/intake-batches/{batch_id}/transfer")
+async def transfer_animals(batch_id: uuid.UUID, req: schemas.TransferAnimalsRequest,
+                           user: User = Depends(require_permission("feedlot.manage")), db: AsyncSession = Depends(get_db)):
+    return await batch_management.transfer_animals(db, user.organization_id, user.id, batch_id, req)
+
+
+@router.post("/intake-batches/{batch_id}/remove-animals")
+async def remove_animals(batch_id: uuid.UUID, req: schemas.RemoveAnimalsRequest,
+                         user: User = Depends(require_permission("feedlot.manage")), db: AsyncSession = Depends(get_db)):
+    return await batch_management.remove_animals(db, user.organization_id, user.id, batch_id, req)
+
+
 # ---- sale batches
 @router.get("/sale-batches", response_model=list[schemas.SaleBatchOut])
 async def list_sale_batches(user: User = Depends(require_permission("feedlot.read")), db: AsyncSession = Depends(get_db),
@@ -76,6 +94,35 @@ async def record_batch_sales(batch_id: uuid.UUID, req: schemas.BatchSaleRequest,
                              user: User = Depends(require_permission("livestock.sell")), db: AsyncSession = Depends(get_db)):
     batch = await service.get_sale_batch(db, user.organization_id, batch_id)
     return await service.record_batch_sales(db, user.organization_id, user.id, batch, req)
+
+
+@router.get("/sale-batches/{batch_id}/animals")
+async def sale_batch_animals(batch_id: uuid.UUID, user: User = Depends(require_permission("feedlot.read")), db: AsyncSession = Depends(get_db)):
+    return await batch_management.sale_batch_animals(db, user.organization_id, batch_id)
+
+
+@router.delete("/sale-batches/{batch_id}", status_code=204)
+async def delete_sale_batch(batch_id: uuid.UUID, user: User = Depends(require_permission("livestock.sell")), db: AsyncSession = Depends(get_db)):
+    await batch_management.delete_sale_batch(db, user.organization_id, batch_id)
+
+
+@router.patch("/exits/{exit_id}")
+async def edit_sale(exit_id: uuid.UUID, req: schemas.EditSaleRequest,
+                    user: User = Depends(require_permission("livestock.sell")), db: AsyncSession = Depends(get_db)):
+    return await batch_management.edit_sale(db, user.organization_id, user.id, exit_id, req)
+
+
+@router.post("/exits/{exit_id}/reverse")
+async def reverse_exit(exit_id: uuid.UUID, req: schemas.ReverseExitRequest,
+                       user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Put an animal back on the farm. A sale needs `livestock.sell` (it also reverses the money); a cull or death needs
+    `feedlot.manage`. The exit's type is only known once it is loaded, so the check happens here."""
+    perms = await get_user_permissions(db, user)
+    ex = await service.get_exit(db, user.organization_id, exit_id)
+    need = "livestock.sell" if ex.exit_type == "sold" else "feedlot.manage"
+    if need not in perms:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Missing required permission: {need}")
+    return await batch_management.reverse_exit(db, user.organization_id, user.id, exit_id, req.reason)
 
 
 # ---- single-animal exits
