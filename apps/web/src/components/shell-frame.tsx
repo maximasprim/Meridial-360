@@ -80,7 +80,7 @@ export function ShellFrame({
       <aside
         id="app-sidebar"
         className={clsx(
-          "flex h-full w-60 shrink-0 flex-col border-r border-hairline text-paper",
+          "flex h-full w-52 shrink-0 flex-col border-r border-hairline text-paper",
           "fixed inset-y-0 left-0 z-40 transition-[transform,visibility] duration-200 lg:static lg:translate-x-0",
           // Off-canvas on small screens: also hidden from keyboard/screen readers until opened.
           open ? "translate-x-0" : "invisible -translate-x-full lg:visible",
