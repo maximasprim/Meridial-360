@@ -12,6 +12,7 @@ from app.modules.procurement.models import (
 )
 from app.modules.procurement import schemas
 from app.modules.inventory import schemas as inventory_schemas
+from app.modules.finance.models import FinanceTransaction
 from app.modules.inventory.service import record_movement as record_stock_movement
 from app.modules.cycles.deps import CycleSel, apply_col, ensure_writable
 
@@ -104,6 +105,35 @@ def _total(items: list[PurchaseOrderItem] | list[schemas.PurchaseOrderItemCreate
     return total.quantize(Decimal("0.01"))
 
 
+def non_stock_totals(po: PurchaseOrder) -> dict[str, Decimal]:
+    """What the order costs outside stock, by Finance category. Stock lines are left out on purpose: their cost reaches
+    Finance when the stock is used, which is what keeps feed and drug costs per animal and per cycle right."""
+    totals: dict[str, Decimal] = {}
+    for item in po.items:
+        if item.inventory_item_id is not None:
+            continue
+        category = item.expense_category or "other_expense"
+        totals[category] = totals.get(category, Decimal("0")) + Decimal(str(item.quantity)) * Decimal(str(item.unit_cost))
+    return {c: v.quantize(Decimal("0.01")) for c, v in totals.items() if v > 0}
+
+
+async def _post_to_finance(db: AsyncSession, org_id: uuid.UUID, po: PurchaseOrder, user_id: uuid.UUID, on_date: date) -> int:
+    """Book the order's non-stock lines as expenses (one entry per category), in the caller's transaction - so the payment
+    and its Finance entries are saved together or not at all. Returns how many entries were made."""
+    totals = non_stock_totals(po)
+    if not totals:
+        return 0
+    supplier = await get_supplier(db, org_id, po.supplier_id)
+    for category, amount in totals.items():
+        db.add(FinanceTransaction(
+            organization_id=org_id, production_cycle_id=po.production_cycle_id, transaction_type="expense", category=category,
+            amount=amount, reference_type="purchase_order", reference_id=po.id, created_by=user_id, transaction_date=on_date,
+            description=f"{po.po_number} - {supplier.name}"[:255],
+            activity=None if category in ("seed", "fertilizer", "chemicals") else "general"))   # those three already imply "crops"
+    po.finance_posted_at = datetime.now(timezone.utc)
+    return len(totals)
+
+
 def _to_out(po: PurchaseOrder) -> schemas.PurchaseOrderOut:
     # total_amount is derived, not stored (same reasoning as inventory's
     # current_stock - a stored total could drift from its line items).
@@ -113,6 +143,8 @@ def _to_out(po: PurchaseOrder) -> schemas.PurchaseOrderOut:
         expected_delivery_date=po.expected_delivery_date, notes=po.notes,
         requested_by=po.requested_by, approved_by=po.approved_by, production_cycle_id=po.production_cycle_id,
         total_amount=_total(po.items), items=list(po.items), created_at=po.created_at,
+        paid_on=po.paid_on, payment_method=po.payment_method, payment_reference=po.payment_reference,
+        finance_recorded=po.finance_posted_at is not None, finance_amount=sum(non_stock_totals(po).values(), Decimal("0")),
     )
 
 
@@ -133,7 +165,7 @@ async def create_purchase_order(
     for item in req.items:
         db.add(PurchaseOrderItem(
             purchase_order_id=po.id, inventory_item_id=item.inventory_item_id,
-            description=item.description, quantity=item.quantity, unit_cost=item.unit_cost,
+            description=item.description, quantity=item.quantity, unit_cost=item.unit_cost, expense_category=item.expense_category,
         ))
     db.add(PurchaseOrderStatusEvent(
         purchase_order_id=po.id, from_status=None, to_status="requested",
@@ -152,6 +184,29 @@ async def get_purchase_order(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UU
     if not po:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Purchase order not found")
     return po
+
+
+async def _lock_purchase_order(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID) -> PurchaseOrder:
+    result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id, PurchaseOrder.organization_id == org_id).with_for_update(of=PurchaseOrder))
+    po = result.scalar_one_or_none()
+    if not po:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Purchase order not found")
+    return po
+
+
+async def record_in_finance(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID, user_id: uuid.UUID) -> schemas.PurchaseOrderOut:
+    """For an order paid before payments were booked to Finance (or whose entries were never made): book its non-stock
+    lines now. Safe to press twice - an order is only ever booked once."""
+    po = await _lock_purchase_order(db, org_id, po_id)
+    if po.status != "paid":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only a paid purchase order can be recorded in Finance")
+    if po.finance_posted_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This purchase order is already recorded in Finance")
+    if await _post_to_finance(db, org_id, po, user_id, po.paid_on or date.today()) == 0:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Nothing to record: every line is a stock item, and stock is booked to Finance when it is used")
+    await db.commit()
+    await db.refresh(po)
+    return _to_out(po)
 
 
 async def get_purchase_order_detail(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID) -> schemas.PurchaseOrderDetailOut:
@@ -181,7 +236,7 @@ async def list_purchase_orders(
 async def update_status(
     db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID, user_id: uuid.UUID, req: schemas.PurchaseOrderStatusUpdate,
 ) -> schemas.PurchaseOrderOut:
-    po = await get_purchase_order(db, org_id, po_id)
+    po = await _lock_purchase_order(db, org_id, po_id)         # two people clicking "paid" at once cannot both book it
 
     allowed = _PO_TRANSITIONS.get(po.status, set())
     if req.status == po.status:
@@ -198,6 +253,10 @@ async def update_status(
         po.approved_by = user_id
     if req.status == "ordered" and not po.order_date:
         po.order_date = date.today()
+    if req.status == "paid":
+        paid_on = req.paid_on or date.today()
+        po.paid_on, po.payment_method, po.payment_reference = paid_on, req.payment_method, req.payment_reference
+        await _post_to_finance(db, org_id, po, user_id, paid_on)
 
     db.add(PurchaseOrderStatusEvent(
         purchase_order_id=po.id, from_status=previous_status, to_status=req.status,

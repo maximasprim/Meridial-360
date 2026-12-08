@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime, time
 
-from sqlalchemy import Boolean, String, Text, Date, DateTime, Numeric, Time, ForeignKey, Integer
+from sqlalchemy import Boolean, LargeBinary, String, Text, Date, DateTime, Numeric, Time, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -92,6 +92,18 @@ class Employee(Base, UUIDPKMixin, TimestampMixin):
     bank_account_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     bank_account_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mobile_money_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Whether NSSF, SHIF, the housing levy and PAYE apply when this person is paid (migration 0063). On for everyone unless turned off.
+    statutory_deductions: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Photo (migration 0063): the processed JPEG and a small thumbnail are kept in the database and only ever served to a
+    # signed-in user with employees.manage - never from a public bucket. `deferred` so ordinary queries do not load them.
+    photo_content_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    photo_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True, nullable=True)
+    photo_thumb: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True, nullable=True)
+    photo_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def has_photo(self) -> bool:
+        return self.photo_content_type is not None
 
     shifts: Mapped[list["WorkShift"]] = relationship(back_populates="employee", cascade="all, delete-orphan")
 
@@ -127,6 +139,17 @@ class EmployeeDocument(Base, UUIDPKMixin, TimestampMixin):
     issue_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The scanned file (migration 0063): PDF, JPEG, PNG or WebP up to 5 MB, kept in the database and served only to a
+    # signed-in user with employees.manage.
+    file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    file_content_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    file_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True, nullable=True)
+    file_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def has_file(self) -> bool:
+        return self.file_content_type is not None
 
 
 class EmployeeStatusEvent(Base, UUIDPKMixin):

@@ -83,6 +83,16 @@ async def get_purchase_order(
     return await service.get_purchase_order_detail(db, user.organization_id, po_id)
 
 
+@router.post("/purchase-orders/{po_id}/record-in-finance", response_model=schemas.PurchaseOrderOut)
+async def record_in_finance(
+    po_id: uuid.UUID,
+    user: User = Depends(require_permission("procurement.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Book a paid order's non-stock lines to Finance (for an order paid before this was automatic). Only ever done once."""
+    return await service.record_in_finance(db, user.organization_id, po_id, user.id)
+
+
 @router.patch("/purchase-orders/{po_id}/status", response_model=schemas.PurchaseOrderOut)
 async def update_purchase_order_status(
     po_id: uuid.UUID,

@@ -71,6 +71,11 @@ export default function AssetDetailPage() {
     onSuccess: () => { setActionError(null); refresh(); },
     onError: (err) => setActionError(err instanceof ApiError ? err.message : "Could not change the status"),
   });
+  const recordPurchase = useMutation({
+    mutationFn: () => apiFetch(`/api/v1/assets/${id}/record-purchase`, { method: "POST" }),
+    onSuccess: () => { setActionError(null); refresh(); },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : "Could not record the purchase in Finance"),
+  });
   const dispose = useMutation({
     mutationFn: () => apiFetch(`/api/v1/assets/${id}/dispose`, {
       method: "POST",
@@ -174,6 +179,19 @@ export default function AssetDetailPage() {
             </dl>
           </Card>
         )}
+        <Card>
+          <h2 className="mb-2 font-display text-lg text-forest">Purchase in Finance</h2>
+          {asset.purchase_recorded_at ? (
+            <p className="text-sm text-ink">Recorded as an Equipment expense of {kes(asset.purchase_recorded_amount ?? 0)} on {formatDate(asset.purchase_recorded_at)}.</p>
+          ) : !asset.acquisition_cost || Number(asset.acquisition_cost) <= 0 ? (
+            <p className="text-sm text-muted">No acquisition cost is recorded, so there is no purchase to book to Finance.</p>
+          ) : (
+            <>
+              <p className="mb-3 text-sm text-muted">The purchase of {kes(asset.acquisition_cost)} has not been booked to Finance. Book it only if it is not already there, for example through a purchase order. It can only be done once.</p>
+              {can("assets.manage") && <Button variant="ghost" disabled={recordPurchase.isPending} onClick={() => { if (window.confirm(`Record the ${kes(asset.acquisition_cost ?? 0)} purchase in Finance as an Equipment expense?`)) recordPurchase.mutate(); }}>{recordPurchase.isPending ? "Recording…" : "Record purchase in Finance"}</Button>}
+            </>
+          )}
+        </Card>
         <Card>
           <h2 className="mb-3 font-display text-lg text-forest">Details</h2>
           <dl className="space-y-2 text-sm">

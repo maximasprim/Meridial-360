@@ -27,6 +27,9 @@ from app.modules.inventory.router import router as inventory_router
 from app.modules.customers.router import router as customers_router
 from app.modules.procurement.router import router as procurement_router
 from app.modules.employees.router import router as employees_router
+from app.modules.leave.router import router as leave_router
+from app.modules.attendance.router import router as attendance_router
+from app.modules.payroll.router import router as payroll_router
 from app.modules.assets.router import router as assets_router
 from app.modules.commerce.router import listings_router, reservations_router, orders_router, media_router
 from app.modules.payments.router import router as payments_router, webhooks_router as payments_webhooks_router
@@ -194,6 +197,9 @@ app.include_router(inventory_router)
 app.include_router(customers_router)
 app.include_router(procurement_router)
 app.include_router(employees_router)
+app.include_router(leave_router)
+app.include_router(attendance_router)
+app.include_router(payroll_router)
 app.include_router(assets_router)
 app.include_router(listings_router)
 app.include_router(reservations_router)

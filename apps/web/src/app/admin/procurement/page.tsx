@@ -52,7 +52,7 @@ export default function ProcurementPage() {
       supplier_id: string;
       expected_delivery_date?: string;
       notes?: string;
-      items: { inventory_item_id?: string; description: string; quantity: string; unit_cost: string }[];
+      items: { inventory_item_id?: string; description: string; quantity: string; unit_cost: string; expense_category?: string }[];
     }) => apiFetch("/api/v1/procurement/purchase-orders", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
@@ -215,7 +215,14 @@ interface PoLine {
   description: string;
   quantity: string;
   unit_cost: string;
+  expense_category: string; // Finance category for a line that is not a stock item ("" = other expense)
 }
+
+const EXPENSE_CATEGORIES: [string, string][] = [
+  ["", "Other expense"], ["maintenance", "Repairs & maintenance"], ["transport", "Transport & delivery"], ["veterinary", "Veterinary"],
+  ["labour", "Labour"], ["equipment", "Equipment or machinery"], ["fuel", "Fuel"], ["utilities", "Utilities"], ["feed", "Animal feed (not tracked in stock)"],
+  ["seed", "Seed"], ["fertilizer", "Fertilizer"], ["chemicals", "Chemicals"], ["insurance", "Insurance"], ["lease", "Lease or rent"], ["marketing", "Marketing"],
+];
 
 const money = (n: number) => `KES ${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
@@ -245,7 +252,7 @@ function PoForm({
     supplier_id: string;
     expected_delivery_date?: string;
     notes?: string;
-    items: { inventory_item_id?: string; description: string; quantity: string; unit_cost: string }[];
+    items: { inventory_item_id?: string; description: string; quantity: string; unit_cost: string; expense_category?: string }[];
   }) => void;
   onAddSupplier: () => void;
   error: string | null;
@@ -256,7 +263,7 @@ function PoForm({
   itemsLoading: boolean;
 }) {
   const seq = useRef(0);
-  const blankLine = (): PoLine => ({ key: ++seq.current, inventory_item_id: "", description: "", quantity: "1", unit_cost: "" });
+  const blankLine = (): PoLine => ({ key: ++seq.current, inventory_item_id: "", description: "", quantity: "1", unit_cost: "", expense_category: "" });
 
   const [supplierId, setSupplierId] = useState("");
   const [expectedDate, setExpectedDate] = useState("");
@@ -274,7 +281,7 @@ function PoForm({
     const previousName = itemById(line.inventory_item_id)?.name ?? "";
     const nextName = itemById(itemId)?.name ?? "";
     const keepTyped = line.description.trim() !== "" && line.description !== previousName;
-    updateLine(line.key, { inventory_item_id: itemId, description: keepTyped ? line.description : nextName });
+    updateLine(line.key, { inventory_item_id: itemId, description: keepTyped ? line.description : nextName, expense_category: itemId ? "" : line.expense_category });
   };
 
   // Spell out what is still missing instead of leaving a silently greyed-out button.
@@ -302,6 +309,7 @@ function PoForm({
             description: l.description.trim(),
             quantity: l.quantity,
             unit_cost: l.unit_cost,
+            expense_category: !l.inventory_item_id && l.expense_category ? l.expense_category : undefined,
           })),
         });
       }}
@@ -387,6 +395,15 @@ function PoForm({
                           : "Pick the inventory item to have its stock updated when this order is received. Leave as is for anything that isn't stocked."}
                   </p>
                 </div>
+
+                {!line.inventory_item_id && (
+                  <div>
+                    <Select id={`po-cat-${line.key}`} label="Record in Finance as" value={line.expense_category} onChange={(e) => updateLine(line.key, { expense_category: e.target.value })}>
+                      {EXPENSE_CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </Select>
+                    <p className="mt-1 text-xs text-muted">Booked to Finance as an expense when you mark the order paid. (Stock items are booked when they are used.)</p>
+                  </div>
+                )}
 
                 <Input
                   id={`po-desc-${line.key}`}

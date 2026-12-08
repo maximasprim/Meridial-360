@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, ErrorState, Input, Modal, Select } from "@/components/ui";
 import { PencilIcon, TrashIcon } from "@/components/row-icons";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiDownload, apiFetch, apiUpload, ApiError } from "@/lib/api";
 import type { EmployeeDocument } from "@/lib/types";
 import { formatDate } from "@/lib/format";
 
@@ -22,6 +22,8 @@ export function daysUntil(date: string | null): number | null {
   return Math.round((new Date(`${date}T00:00:00`).getTime() - today.getTime()) / 86_400_000);
 }
 
+const fileSize = (n: number | null | undefined) => (n == null ? "" : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
 const EMPTY = { document_type: "other", title: "", document_number: "", issue_date: "", expiry_date: "", notes: "" };
 type Draft = typeof EMPTY;
 
@@ -33,6 +35,39 @@ export function DocumentsPanel({ employeeId, documents, canEdit }: { employeeId:
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["employee", employeeId] });
+  // The scanned file behind a document: a single hidden file box is shared by every row.
+  const picker = useRef<HTMLInputElement>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [busyFile, setBusyFile] = useState<string | null>(null);
+  const fileUrl = (id: string) => `/api/v1/employees/${employeeId}/documents/${id}/file`;
+  const choose = (id: string) => { setTarget(id); picker.current?.click(); };
+  const attach = async (file: File) => {
+    if (!target) return;
+    setBusyFile(target); setError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      await apiUpload(fileUrl(target), fd);
+      refresh();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not upload the file");
+    } finally {
+      setBusyFile(null); setTarget(null);
+      if (picker.current) picker.current.value = "";
+    }
+  };
+  const download = async (d: EmployeeDocument) => {
+    setError(null);
+    try { await apiDownload(fileUrl(d.id), d.file_name ?? `${d.title}`); }
+    catch (e) { setError(e instanceof ApiError ? e.message : "Could not download the file"); }
+  };
+  const detach = async (d: EmployeeDocument) => {
+    if (!window.confirm(`Remove the attached file from "${d.title}"? The document record stays.`)) return;
+    setBusyFile(d.id); setError(null);
+    try { await apiFetch(fileUrl(d.id), { method: "DELETE" }); refresh(); }
+    catch (e) { setError(e instanceof ApiError ? e.message : "Could not remove the file"); }
+    finally { setBusyFile(null); }
+  };
   const text = (s: string) => (s.trim() === "" ? null : s.trim());
 
   const save = useMutation({
@@ -73,6 +108,8 @@ export function DocumentsPanel({ employeeId, documents, canEdit }: { employeeId:
         {canEdit && <Button variant="ghost" className="px-3 py-1 text-xs" onClick={openNew}>+ Add document</Button>}
       </div>
       {error && !open && <div className="mb-2"><ErrorState message={error} /></div>}
+      <input ref={picker} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" aria-label="Choose the scanned file"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void attach(f); }} />
 
       {documents.length === 0 ? (
         <p className="text-sm text-muted">No documents recorded yet.</p>
@@ -90,6 +127,22 @@ export function DocumentsPanel({ employeeId, documents, canEdit }: { employeeId:
                     {[d.document_number ? `No. ${d.document_number}` : null, d.issue_date ? `issued ${formatDate(d.issue_date)}` : null].filter(Boolean).join(" · ") || "No number or issue date"}
                   </p>
                   {d.notes && <p className="text-xs text-muted">{d.notes}</p>}
+                  <p className="text-xs">
+                    {d.has_file ? (
+                      <>
+                        <button type="button" className="text-forest underline" onClick={() => void download(d)}>{d.file_name ?? "Download file"}</button>
+                        <span className="text-muted"> ({fileSize(d.file_size)})</span>
+                        {canEdit && (
+                          <span className="text-muted">
+                            {" · "}<button type="button" disabled={busyFile === d.id} className="text-forest hover:underline" onClick={() => choose(d.id)}>{busyFile === d.id ? "Working…" : "Replace"}</button>
+                            {" · "}<button type="button" disabled={busyFile === d.id} className="text-clay hover:underline" onClick={() => void detach(d)}>Remove file</button>
+                          </span>
+                        )}
+                      </>
+                    ) : canEdit ? (
+                      <button type="button" disabled={busyFile === d.id} className="text-forest hover:underline" onClick={() => choose(d.id)}>{busyFile === d.id ? "Uploading…" : "+ Attach the scanned file (PDF or image)"}</button>
+                    ) : <span className="text-muted">No file attached</span>}
+                  </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {d.expiry_date && (

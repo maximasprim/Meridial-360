@@ -34,7 +34,7 @@ export default function AssetsPage() {
   const create = useMutation({
     mutationFn: (body: {
       name: string; asset_type: string; acquisition_date?: string; acquisition_cost?: string;
-      useful_life_years?: number; salvage_value?: string;
+      useful_life_years?: number; salvage_value?: string; record_in_finance?: boolean;
     }) => apiFetch("/api/v1/assets", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["assets"] });
@@ -182,7 +182,7 @@ function AssetForm({
 }: {
   onSubmit: (body: {
     name: string; asset_type: string; acquisition_date?: string; acquisition_cost?: string;
-    useful_life_years?: number; salvage_value?: string;
+    useful_life_years?: number; salvage_value?: string; record_in_finance?: boolean;
   }) => void;
   error: string | null;
   pending: boolean;
@@ -196,6 +196,7 @@ function AssetForm({
   const [acquisitionCost, setAcquisitionCost] = useState("");
   const [usefulLife, setUsefulLife] = useState("");
   const [salvageValue, setSalvageValue] = useState("");
+  const [recordInFinance, setRecordInFinance] = useState(false);
 
   const types = ASSET_CATEGORIES.find((c) => c.value === category)?.types ?? [];
   const depreciates = !NO_DEPRECIATION_TYPES.includes(assetType);
@@ -214,6 +215,7 @@ function AssetForm({
           acquisition_cost: acquisitionCost || undefined,
           useful_life_years: depreciates && usefulLife ? Number(usefulLife) : undefined,
           salvage_value: depreciates && salvageValue ? salvageValue : undefined,
+          record_in_finance: recordInFinance && Number(acquisitionCost) > 0 ? true : undefined,
         });
       }}
       className="space-y-3"
@@ -233,6 +235,15 @@ function AssetForm({
         id="asset-cost" label="Acquisition cost" type="number" min="0" step="0.01"
         value={acquisitionCost} onChange={(e) => setAcquisitionCost(e.target.value)}
       />
+      {Number(acquisitionCost) > 0 && (
+        <label className="flex items-start gap-2 rounded-md bg-hairline/30 px-3 py-2 text-sm text-ink">
+          <input type="checkbox" className="mt-1" checked={recordInFinance} onChange={(e) => setRecordInFinance(e.target.checked)} />
+          <span>
+            Record this purchase in Finance as an expense (Equipment)
+            <span className="block text-xs text-muted">Leave it off if the purchase is already in Finance, for example it was bought on a purchase order, or you track it elsewhere. You can also do it later from the asset&apos;s page.</span>
+          </span>
+        </label>
+      )}
       {depreciates ? (
         <>
           <div className="grid grid-cols-2 gap-4">

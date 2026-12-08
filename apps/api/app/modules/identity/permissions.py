@@ -39,6 +39,9 @@ PERMISSIONS: list[tuple[str, str]] = [
     ("audit.view", "View audit logs"),
     ("employees.manage", "Manage farm employee/staff profiles and employment status"),
     ("assets.manage", "Manage farm assets and equipment"),
+    ("payroll.manage", "Run payroll, view payslips and set the statutory rates"),
+    ("leave.manage", "Record, approve and reject leave; set leave types, balances and public holidays"),
+    ("attendance.manage", "Record and view staff attendance"),
     ("search.use", "Use global search across livestock, customers, orders, invoices, suppliers, and inventory"),
     ("feedlot.read", "View feedlot batches, performance, costing and profitability"),
     ("feedlot.weigh", "Record weigh days (bulk weights)"),
@@ -89,7 +92,7 @@ DEFAULT_ROLE_GRANTS: dict[str, list[str]] = {
         "crops.read", "crops.create", "crops.update", "crops.harvest",
         "inventory.read", "inventory.adjust", "procurement.manage",
         "orders.manage", "listings.manage", "customers.manage", "farm.manage", "reports.view",
-        "employees.manage", "assets.manage", "search.use",
+        "employees.manage", "leave.manage", "attendance.manage", "assets.manage", "search.use",
     ],
     "Livestock Manager": [
         "cycles.read",
@@ -146,7 +149,7 @@ DEFAULT_ROLE_GRANTS: dict[str, list[str]] = {
         "payments.manage", "reports.view", "cms.manage", "search.use",
     ],
     "System Administrator": [
-        "users.manage", "farm.manage", "audit.view", "reports.view", "employees.manage", "search.use",
+        "users.manage", "farm.manage", "audit.view", "reports.view", "employees.manage", "leave.manage", "attendance.manage", "search.use",
     ],
     "Customer": [],  # customers access their own data via ownership checks, not RBAC perms
 }

@@ -51,6 +51,7 @@ class EmployeeProfileFields(BaseModel):
     bank_account_name: str | None = Field(default=None, max_length=255)
     bank_account_number: str | None = Field(default=None, max_length=64)
     mobile_money_number: str | None = Field(default=None, max_length=32)
+    statutory_deductions: bool = True        # off for someone NSSF / SHIF / housing levy / PAYE do not apply to
 
     @field_validator(
         "gender", "marital_status", "nationality", "blood_group", "education_level", "skills", "national_id_number", "passport_number",
@@ -136,6 +137,8 @@ class EmployeeOut(BaseModel):
     termination_date: date | None
     notes: str | None
     created_at: datetime
+    has_photo: bool = False
+    photo_updated_at: datetime | None = None      # changes whenever the photo does, so a screen knows to reload it
 
 
 class LoginAccountOut(BaseModel):
@@ -253,6 +256,11 @@ class DocumentOut(BaseModel):
     issue_date: date | None
     expiry_date: date | None
     notes: str | None
+    has_file: bool = False
+    file_name: str | None = None
+    file_content_type: str | None = None
+    file_size: int | None = None
+    file_uploaded_at: datetime | None = None
 
 
 class EmployeeDetailOut(EmployeeOut, EmployeeProfileFields):

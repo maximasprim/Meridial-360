@@ -8,6 +8,8 @@ import { clsx } from "clsx";
 import { LayoutDashboard, BarChart3, Beef, Sprout, LogOut, MapPin, Users, Wheat, ShoppingCart, Tag, Package, Wallet, Truck, UserCog, Wrench, Search, Settings, UsersRound, CalendarClock, Bell, Newspaper, CreditCard, ExternalLink, Inbox, History, Bird, Scale, Receipt, Fuel, GraduationCap, Star, Layers, TrendingUp } from "lucide-react";
 import { useRequireAuth, useLogout, isCustomerOnly } from "@/lib/use-auth";
 import { canAccessPath, firstAccessiblePath } from "@/lib/permissions";
+import { hrNavTarget, isHrPath } from "@/lib/hr-nav";
+import { HrTabs } from "@/components/hr-tabs";
 import { useCatalog } from "@/lib/use-catalog";
 import { ShellFrame } from "@/components/shell-frame";
 import { CycleProvider } from "@/lib/cycle-context";
@@ -97,7 +99,7 @@ function AdminShellFrame({ children }: { children: React.ReactNode }) {
     <ShellFrame
       sidebarClassName="bg-forest"
       mobileTitle={me?.organization.name}
-      mainClassName="p-2 sm:p-2 lg:p-3"
+      mainClassName="p-2 sm:p-2 lg:p-1.5"
       brand={
         <div className="border-b border-white/10 px-6 py-2 mt-3">
           <p className="font-display text-lg italic text-center leading-tight">{me?.organization.name}</p>
@@ -116,19 +118,27 @@ function AdminShellFrame({ children }: { children: React.ReactNode }) {
           {canAccessPath(permissions, "/admin/cycles") && <div className="-mx-6 mt-2"><CycleSelector /></div>}
         </div>
       }
-      nav={NAV.filter(({ href }) => canAccessPath(permissions, href) && !moduleOff(href)).map(({ href, label, icon: Icon }) => (
-        <Link
-          key={href}
-          href={href}
-          className={clsx(
-            "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
-            pathname.startsWith(href) ? "bg-white/10 font-medium" : "text-paper/70 hover:bg-white/5",
-          )}
-        >
-          <Icon size={16} />
-          {label}
-        </Link>
-      ))}
+      nav={NAV.flatMap(({ href, label, icon: Icon }) => {
+        // Employees, Leave, Attendance and Payroll are one sidebar entry (tabs inside - see lib/hr-nav.ts). It shows
+        // when ANY of the four is open to this user, links to the first of them, and stays highlighted on all four.
+        const isPeople = href === "/admin/employees";
+        const target = isPeople ? hrNavTarget(permissions, moduleOff) : canAccessPath(permissions, href) && !moduleOff(href) ? href : null;
+        if (!target) return [];
+        const active = isPeople ? isHrPath(pathname) : pathname.startsWith(href);
+        return [(
+          <Link
+            key={href}
+            href={target}
+            className={clsx(
+              "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
+              active ? "bg-white/10 font-medium" : "text-paper/70 hover:bg-white/5",
+            )}
+          >
+            <Icon size={16} />
+            {label}
+          </Link>
+        )];
+      })}
       footer={
         <button
           onClick={logout}
@@ -158,6 +168,7 @@ function AdminShellFrame({ children }: { children: React.ReactNode }) {
       ) : allowed ? (
         <>
           <CycleBanner />
+          {isHrPath(pathname) && <HrTabs pathname={pathname} permissions={permissions} isOff={moduleOff} />}
           {children}
         </>
       ) : sendToLanding ? (

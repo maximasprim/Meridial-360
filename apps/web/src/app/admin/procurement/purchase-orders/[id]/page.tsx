@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
-import { Card, StatusBadge, ErrorState, Button } from "@/components/ui";
+import { Card, StatusBadge, ErrorState, Button, Input, Modal, Select } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { PurchaseOrderDetail, Supplier } from "@/lib/types";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 const PO_TRANSITIONS: Record<string, string[]> = {
   requested: ["approved", "rejected", "cancelled"],
@@ -20,10 +20,20 @@ const PO_TRANSITIONS: Record<string, string[]> = {
   cancelled: [],
 };
 
+const METHODS: [string, string][] = [["bank", "Bank transfer"], ["mobile_money", "Mobile money (M-Pesa)"], ["cash", "Cash"], ["cheque", "Cheque"]];
+const methodLabel = (v: string | null | undefined) => METHODS.find(([k]) => k === v)?.[1] ?? v ?? "-";
+const CATEGORY_LABEL: Record<string, string> = {
+  maintenance: "Repairs & maintenance", transport: "Transport & delivery", veterinary: "Veterinary", labour: "Labour", equipment: "Equipment or machinery",
+  fuel: "Fuel", utilities: "Utilities", feed: "Animal feed", seed: "Seed", fertilizer: "Fertilizer", chemicals: "Chemicals", insurance: "Insurance",
+  lease: "Lease or rent", marketing: "Marketing", other_expense: "Other expense",
+};
+
 export default function PurchaseOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [payOpen, setPayOpen] = useState(false);
+  const [pay, setPay] = useState({ paid_on: new Date().toLocaleDateString("en-CA"), payment_method: "bank", payment_reference: "" });
 
   const poQuery = useQuery<PurchaseOrderDetail>({
     queryKey: ["purchase-order", id],
@@ -35,17 +45,29 @@ export default function PurchaseOrderDetailPage() {
   });
 
   const changeStatus = useMutation({
-    mutationFn: (status: string) =>
+    mutationFn: (body: { status: string; paid_on?: string; payment_method?: string; payment_reference?: string }) =>
       apiFetch(`/api/v1/procurement/purchase-orders/${id}/status`, {
-        method: "PATCH", body: JSON.stringify({ status }),
+        method: "PATCH", body: JSON.stringify(body),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["purchase-order", id] });
       queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
       queryClient.invalidateQueries({ queryKey: ["inventory-items"] });
+      queryClient.invalidateQueries({ queryKey: ["finance"] });
       setStatusError(null);
+      setPayOpen(false);
     },
     onError: (err) => setStatusError(err instanceof ApiError ? err.message : "Failed to change status"),
+  });
+
+  const recordInFinance = useMutation({
+    mutationFn: () => apiFetch(`/api/v1/procurement/purchase-orders/${id}/record-in-finance`, { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["purchase-order", id] });
+      queryClient.invalidateQueries({ queryKey: ["finance"] });
+      setStatusError(null);
+    },
+    onError: (err) => setStatusError(err instanceof ApiError ? err.message : "Could not record it in Finance"),
   });
 
   if (poQuery.error) {
@@ -90,7 +112,7 @@ export default function PurchaseOrderDetailPage() {
               variant="ghost"
               className="px-3 py-1 text-xs capitalize"
               disabled={changeStatus.isPending}
-              onClick={() => changeStatus.mutate(next)}
+              onClick={() => (next === "paid" ? setPayOpen(true) : changeStatus.mutate({ status: next }))}
             >
               → {next.replace(/_/g, " ")}
             </Button>
@@ -110,7 +132,7 @@ export default function PurchaseOrderDetailPage() {
           <div className="space-y-2 text-sm">
             {po.items.map((item) => (
               <div key={item.id} className="flex justify-between border-b border-hairline/60 pb-2">
-                <span className="text-ink">{item.description}</span>
+                <span className="text-ink">{item.description}{!item.inventory_item_id && <span className="block text-xs text-muted">{CATEGORY_LABEL[item.expense_category ?? "other_expense"] ?? item.expense_category}</span>}</span>
                 <span className="font-medium text-ink">
                   {item.quantity} × KES {Number(item.unit_cost).toLocaleString()}
                 </span>
@@ -119,6 +141,26 @@ export default function PurchaseOrderDetailPage() {
           </div>
           {po.notes && <p className="mt-3 border-t border-hairline pt-3 text-sm text-muted">{po.notes}</p>}
         </Card>
+
+        {po.status === "paid" && (
+          <Card>
+            <h2 className="mb-3 font-display text-lg text-forest">Payment</h2>
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between"><dt className="text-muted">Paid on</dt><dd className="text-ink">{po.paid_on ? formatDate(po.paid_on) : "-"}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted">Method</dt><dd className="text-ink">{methodLabel(po.payment_method)}</dd></div>
+              {po.payment_reference && <div className="flex justify-between"><dt className="text-muted">Reference</dt><dd className="text-ink">{po.payment_reference}</dd></div>}
+              <div className="flex justify-between border-t border-hairline pt-2"><dt className="text-muted">In Finance</dt>
+                <dd className="text-ink">{po.finance_recorded ? `KES ${Number(po.finance_amount ?? 0).toLocaleString()} booked` : Number(po.finance_amount ?? 0) > 0 ? "Not booked yet" : "Nothing to book (all stock)"}</dd></div>
+            </dl>
+            {!po.finance_recorded && Number(po.finance_amount ?? 0) > 0 && (
+              <div className="mt-3">
+                <p className="mb-2 text-xs text-muted">This order was paid before payments were booked to Finance. Book its non-stock lines (KES {Number(po.finance_amount).toLocaleString()}) now. It can only be done once.</p>
+                <Button variant="ghost" className="px-3 py-1 text-xs" disabled={recordInFinance.isPending} onClick={() => recordInFinance.mutate()}>{recordInFinance.isPending ? "Recording…" : "Record in Finance"}</Button>
+              </div>
+            )}
+            {Number(po.finance_amount ?? 0) < Number(po.total_amount) && <p className="mt-3 text-xs text-muted">Stock items on this order reach Finance when the stock is used, so their cost is not booked here.</p>}
+          </Card>
+        )}
 
         <Card>
           <h2 className="mb-3 font-display text-lg text-forest">Status history</h2>
@@ -141,6 +183,24 @@ export default function PurchaseOrderDetailPage() {
           )}
         </Card>
       </div>
+
+      <Modal open={payOpen} onClose={() => setPayOpen(false)} title={`Mark ${po.po_number} as paid`}>
+        <form onSubmit={(e) => { e.preventDefault(); changeStatus.mutate({ status: "paid", paid_on: pay.paid_on, payment_method: pay.payment_method, payment_reference: pay.payment_reference.trim() || undefined }); }} className="space-y-3">
+          {statusError && <ErrorState message={statusError} />}
+          <Input id="pay-date" label="Date paid" type="date" required max={new Date().toLocaleDateString("en-CA")} value={pay.paid_on} onChange={(e) => setPay({ ...pay, paid_on: e.target.value })} />
+          <Select id="pay-method" label="How was it paid?" value={pay.payment_method} onChange={(e) => setPay({ ...pay, payment_method: e.target.value })}>
+            {METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+          <Input id="pay-ref" label="Reference (cheque no., bank or M-Pesa code)" maxLength={64} value={pay.payment_reference} onChange={(e) => setPay({ ...pay, payment_reference: e.target.value })} />
+          <p className="rounded-md bg-hairline/30 px-3 py-2 text-xs text-muted">
+            {Number(po.finance_amount ?? 0) > 0
+              ? `KES ${Number(po.finance_amount).toLocaleString()} for the lines that are not stock items will be recorded in Finance as an expense, dated ${formatDate(pay.paid_on)}.`
+              : "Every line is a stock item, so nothing is recorded in Finance now."}
+            {" "}Stock items are recorded when they are used, so their cost is not counted twice.
+          </p>
+          <Button type="submit" disabled={changeStatus.isPending} className="w-full">{changeStatus.isPending ? "Saving…" : "Mark as paid"}</Button>
+        </form>
+      </Modal>
     </AdminShell>
   );
 }

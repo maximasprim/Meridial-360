@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
+import { EmployeeAvatar } from "@/components/employees/employee-avatar";
 import { Button, Input, Select, Modal, ErrorState, EmptyState, StatusBadge } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import { LoginAccountSelect } from "@/components/login-account-select";
@@ -110,7 +111,9 @@ export default function EmployeesPage() {
                       {e.employee_number}
                     </Link>
                   </td>
-                  <td className="px-4 py-3 font-medium text-ink">{e.full_name}</td>
+                  <td className="px-4 py-3 font-medium text-ink">
+                    <span className="flex items-center gap-2"><EmployeeAvatar employeeId={e.id} name={e.full_name} hasPhoto={e.has_photo} version={e.photo_updated_at} size={28} />{e.full_name}</span>
+                  </td>
                   <td className="px-4 py-3 text-muted">{e.phone ?? "-"}</td>
                   <td className="px-4 py-3 text-muted">{e.job_title ?? "-"}</td>
                   <td className="px-4 py-3 capitalize text-muted">{e.department ?? "-"}</td>

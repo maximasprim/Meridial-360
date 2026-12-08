@@ -13,6 +13,8 @@ import { LoginAccountSelect } from "@/components/login-account-select";
 import { useLoginAccounts, LOGIN_ACCOUNTS_KEY } from "@/lib/use-login-accounts";
 import { ProfileSection, type FieldDef } from "@/components/employees/profile-section";
 import { ContactsPanel } from "@/components/employees/contacts-panel";
+import { PayItemsPanel } from "@/components/employees/pay-items-panel";
+import { EmployeePhoto } from "@/components/employees/employee-avatar";
 import { DocumentsPanel, daysUntil } from "@/components/employees/documents-panel";
 import type { Employee, EmployeeDetail, WorkShift } from "@/lib/types";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -54,6 +56,7 @@ const PAY: FieldDef[] = [
   { name: "bank_branch", label: "Branch" },
   { name: "bank_account_name", label: "Account name" },
   { name: "bank_account_number", label: "Account number" },
+  { name: "statutory_deductions", label: "NSSF, SHIF, housing levy and PAYE apply", type: "select", wide: true, options: [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] },
 ];
 
 const STATUS_TRANSITIONS: Record<string, string[]> = {
@@ -179,12 +182,16 @@ export default function EmployeeDetailPage() {
     <AdminShell>
       <EditEntityModal entity="employees" id={id} record={employee} open={editOpen} onClose={() => setEditOpen(false)} invalidate={[["employee", id], ["employees"]]} />
       <div className="mb-6 flex items-start justify-between">
-        <div>
+        <div className="flex items-start gap-5">
+          <EmployeePhoto employeeId={employee.id} name={employee.full_name} hasPhoto={employee.has_photo} version={employee.photo_updated_at}
+            canEdit={canEdit} onChanged={() => { queryClient.invalidateQueries({ queryKey: ["employee", id] }); queryClient.invalidateQueries({ queryKey: ["employees"] }); }} />
+          <div>
           <div className="mb-2 flex items-center gap-3"><StatusBadge status={employee.employment_status} />{can("employees.manage") && <button type="button" onClick={() => setEditOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}</div>
           <h1 className="font-display text-2xl text-forest">{employee.full_name}</h1>
           <p className="text-sm text-muted">
             {employee.employee_number} · {employee.job_title ?? "No title"} · {employee.department ?? "No department"}
           </p>
+          </div>
         </div>
       </div>
 
@@ -281,7 +288,8 @@ export default function EmployeeDetailPage() {
         <ProfileSection title="Contact & address" fields={CONTACT} record={record} employeeId={employee.id} canEdit={canEdit} />
         <ProfileSection title="Identification & statutory" hint="Numbers needed for tax, social security and health cover." fields={IDENTIFICATION} record={record} employeeId={employee.id} canEdit={canEdit} />
         <ProfileSection title="Employment details" fields={employment} record={record} employeeId={employee.id} canEdit={canEdit} />
-        <ProfileSection title="Pay & payment details" hint="Reference details for paying this person. Payroll itself is not run here." fields={PAY} record={record} employeeId={employee.id} canEdit={canEdit} />
+        <ProfileSection title="Pay & payment details" hint="Used when payroll is run. Daily-rate staff are paid for the days recorded in Attendance." fields={PAY} record={record} employeeId={employee.id} canEdit={canEdit} />
+        {can("payroll.manage") && <PayItemsPanel employeeId={employee.id} />}
         <ContactsPanel employeeId={employee.id} contacts={employee.contacts ?? []} canEdit={canEdit} />
         <DocumentsPanel employeeId={employee.id} documents={employee.documents ?? []} canEdit={canEdit} />
 

@@ -1,7 +1,7 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import String, Text, Date, Numeric, Integer, ForeignKey
+from sqlalchemy import String, Text, Date, DateTime, Numeric, Integer, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -58,6 +58,9 @@ class Asset(Base, UUIDPKMixin, TimestampMixin):
     disposal_proceeds: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     disposal_book_value: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     disposal_notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Set when the purchase has been booked to Finance as an expense (migration 0064). Once set it is never booked again.
+    purchase_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purchase_recorded_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
 
     maintenance_records: Mapped[list["AssetMaintenanceRecord"]] = relationship(
         back_populates="asset", cascade="all, delete-orphan", lazy="selectin",

@@ -30,7 +30,7 @@ async def create_asset(
     user: User = Depends(require_permission("assets.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.create_asset(db, user.organization_id, req)
+    return await service.create_asset(db, user.organization_id, req, user.id)
 
 
 @router.get("/{asset_id}", response_model=schemas.AssetDetailOut)
@@ -50,6 +50,16 @@ async def update_asset(
     db: AsyncSession = Depends(get_db),
 ):
     return await service.update_asset(db, user.organization_id, asset_id, req)
+
+
+@router.post("/{asset_id}/record-purchase", response_model=schemas.AssetOut)
+async def record_purchase(
+    asset_id: uuid.UUID,
+    user: User = Depends(require_permission("assets.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Book the asset's purchase cost to Finance as an expense. Done once; a second attempt is refused."""
+    return await service.record_purchase(db, user.organization_id, asset_id, user.id)
 
 
 @router.post("/{asset_id}/dispose", response_model=schemas.AssetOut)

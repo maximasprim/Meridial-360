@@ -554,6 +554,7 @@ export interface PurchaseOrderItem {
   description: string;
   quantity: string;
   unit_cost: string;
+  expense_category?: string | null;
 }
 
 export interface PurchaseOrderStatusEvent {
@@ -578,6 +579,11 @@ export interface PurchaseOrder {
   total_amount: string;
   items: PurchaseOrderItem[];
   created_at: string;
+  paid_on?: string | null;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  finance_recorded?: boolean;
+  finance_amount?: string;
 }
 
 export interface PurchaseOrderDetail extends PurchaseOrder {
@@ -612,6 +618,8 @@ export interface Employee {
   termination_date: string | null;
   notes: string | null;
   created_at: string;
+  has_photo?: boolean;
+  photo_updated_at?: string | null;
 }
 
 export interface EmployeeContact {
@@ -639,6 +647,11 @@ export interface EmployeeDocument {
   issue_date: string | null;
   expiry_date: string | null;
   notes: string | null;
+  has_file?: boolean;
+  file_name?: string | null;
+  file_content_type?: string | null;
+  file_size?: number | null;
+  file_uploaded_at?: string | null;
 }
 
 /** Bio-data held on the full employee record (not sent in the list view). */
@@ -670,6 +683,7 @@ export interface EmployeeProfile {
   bank_account_name?: string | null;
   bank_account_number?: string | null;
   mobile_money_number?: string | null;
+  statutory_deductions?: boolean;
 }
 
 export interface EmployeeDetail extends Employee, EmployeeProfile {
@@ -717,6 +731,8 @@ export interface Asset {
   disposal_book_value?: string | null;
   disposal_gain_loss?: string | null;
   disposal_notes?: string | null;
+  purchase_recorded_at?: string | null;
+  purchase_recorded_amount?: string | null;
   serial_number: string | null;
   status: string;
   condition: string;

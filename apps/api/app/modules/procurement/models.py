@@ -48,6 +48,12 @@ class PurchaseOrder(Base, UUIDPKMixin, TimestampMixin):
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
     requested_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # How and when it was paid (set when it moves to "paid"; migration 0064). finance_posted_at is set once the non-stock
+    # lines have been booked to Finance, so they can never be booked twice.
+    paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payment_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    payment_reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    finance_posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     supplier: Mapped["Supplier"] = relationship(back_populates="purchase_orders")
     items: Mapped[list["PurchaseOrderItem"]] = relationship(
@@ -70,6 +76,9 @@ class PurchaseOrderItem(Base, UUIDPKMixin):
     description: Mapped[str] = mapped_column(String(255))
     quantity: Mapped[float] = mapped_column(Numeric(12, 2))
     unit_cost: Mapped[float] = mapped_column(Numeric(12, 2))
+    # For a line that is NOT a tracked stock item (a repair, transport, a service, equipment): the Finance category its cost is
+    # booked under when the order is paid. Stock lines are booked when the stock is used, so they have none.
+    expense_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     purchase_order: Mapped["PurchaseOrder"] = relationship(back_populates="items")
 
