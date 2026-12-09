@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
@@ -97,13 +97,35 @@ def _to_out(asset: Asset) -> schemas.AssetOut:
         current_value=current_value, total_maintenance_cost=total_maintenance_cost,
         disposed_on=asset.disposed_on, disposal_method=asset.disposal_method, disposal_proceeds=asset.disposal_proceeds,
         disposal_book_value=asset.disposal_book_value, disposal_gain_loss=gain_loss, disposal_notes=asset.disposal_notes,
+        purchase_recorded_at=asset.purchase_recorded_at, purchase_recorded_amount=asset.purchase_recorded_amount,
     )
 
 
-async def create_asset(db: AsyncSession, org_id: uuid.UUID, req: schemas.AssetCreate) -> schemas.AssetOut:
+def _book_purchase(db: AsyncSession, org_id: uuid.UUID, asset: Asset, user_id: uuid.UUID | None) -> None:
+    """Book what the asset cost as an Equipment expense in Finance, in the caller's transaction, and remember that it was done
+    so it cannot be booked twice. (The purchase cost never reached Finance on its own before; gain or loss on a later sale stays on the asset.)"""
+    from app.modules.finance.models import FinanceTransaction
+    if asset.purchase_recorded_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This purchase is already recorded in Finance")
+    if asset.acquisition_cost is None or Decimal(str(asset.acquisition_cost)) <= 0:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Enter the acquisition cost before recording the purchase in Finance")
+    amount = Decimal(str(asset.acquisition_cost)).quantize(Decimal("0.01"))
+    db.add(FinanceTransaction(
+        organization_id=org_id, transaction_type="expense", category="equipment", amount=amount, transaction_date=asset.acquisition_date or date.today(),
+        description=f"Purchase of asset {asset.asset_number} - {asset.name}"[:255], reference_type="asset", reference_id=asset.id,
+        farm_id=asset.assigned_farm_id, activity="general", created_by=user_id))
+    asset.purchase_recorded_at, asset.purchase_recorded_amount = datetime.now(timezone.utc), amount
+
+
+async def create_asset(db: AsyncSession, org_id: uuid.UUID, req: schemas.AssetCreate, user_id: uuid.UUID | None = None) -> schemas.AssetOut:
+    if req.record_in_finance and (req.acquisition_cost is None or req.acquisition_cost <= 0):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Enter the acquisition cost to record the purchase in Finance")
     asset_number = await _next_asset_number(db, org_id)
-    asset = Asset(organization_id=org_id, asset_number=asset_number, **req.model_dump())
+    asset = Asset(organization_id=org_id, asset_number=asset_number, **req.model_dump(exclude={"record_in_finance"}))
     db.add(asset)
+    await db.flush()                                      # the asset needs its id before Finance can point at it
+    if req.record_in_finance:
+        _book_purchase(db, org_id, asset, user_id)
     await db.commit()
     await db.refresh(asset)
     return _to_out(asset)
@@ -167,6 +189,17 @@ async def _deactivate_listings(db: AsyncSession, asset_id: uuid.UUID) -> None:
     """Take any shop listing for this asset offline."""
     from app.modules.commerce.models import Listing
     await db.execute(update(Listing).where(Listing.asset_id == asset_id, Listing.is_active.is_(True)).values(is_active=False))
+
+
+async def record_purchase(db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, user_id: uuid.UUID | None) -> schemas.AssetOut:
+    """For an asset that was entered without recording its purchase: book it to Finance now, once."""
+    asset = (await db.execute(select(Asset).where(Asset.id == asset_id, Asset.organization_id == org_id).with_for_update())).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Asset not found")
+    _book_purchase(db, org_id, asset, user_id)
+    await db.commit()
+    await db.refresh(asset)
+    return _to_out(asset)
 
 
 async def dispose_asset(

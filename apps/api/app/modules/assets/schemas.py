@@ -26,6 +26,9 @@ class AssetCreate(BaseModel):
     assigned_location_id: uuid.UUID | None = None
     supplier_id: uuid.UUID | None = None
     notes: str | None = None
+    # Tick to book the purchase cost to Finance as an expense now. Leave it off when the purchase is already in Finance
+    # (for example it was bought on a purchase order) or is tracked elsewhere. It can be done later from the asset's page.
+    record_in_finance: bool = False
 
 
 class AssetUpdate(BaseModel):
@@ -109,6 +112,8 @@ class AssetOut(BaseModel):
     disposal_book_value: Decimal | None = None
     disposal_gain_loss: Decimal | None = None   # proceeds - book value on the day (a loss is negative)
     disposal_notes: str | None = None
+    purchase_recorded_at: datetime | None = None
+    purchase_recorded_amount: Decimal | None = None
 
 
 class AssetDetailOut(AssetOut):

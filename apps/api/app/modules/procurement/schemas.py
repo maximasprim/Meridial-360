@@ -2,9 +2,14 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 STATUS_PATTERN = "^(requested|approved|ordered|received|invoiced|paid|rejected|cancelled)$"
+PAYMENT_METHOD_PATTERN = "^(cash|bank|mobile_money|cheque)$"
+# Finance categories a purchase line can be booked under (all exist in the finance ledger).
+EXPENSE_CATEGORIES = ("feed", "veterinary", "labour", "transport", "utilities", "maintenance", "equipment", "marketing",
+                      "seed", "fertilizer", "chemicals", "fuel", "lease", "insurance", "other_expense")
+EXPENSE_CATEGORY_PATTERN = "^(" + "|".join(EXPENSE_CATEGORIES) + ")$"
 
 
 class SupplierCreate(BaseModel):
@@ -54,6 +59,13 @@ class PurchaseOrderItemCreate(BaseModel):
     description: str = Field(min_length=1, max_length=255)
     quantity: Decimal = Field(gt=0)
     unit_cost: Decimal = Field(ge=0)
+    expense_category: str | None = Field(default=None, pattern=EXPENSE_CATEGORY_PATTERN)
+
+    @model_validator(mode="after")
+    def _stock_lines_have_no_category(self) -> "PurchaseOrderItemCreate":
+        if self.inventory_item_id is not None and self.expense_category is not None:
+            raise ValueError("A stock item is booked to Finance when it is used, so it takes no expense category")
+        return self
 
 
 class PurchaseOrderItemOut(BaseModel):
@@ -63,6 +75,7 @@ class PurchaseOrderItemOut(BaseModel):
     description: str
     quantity: Decimal
     unit_cost: Decimal
+    expense_category: str | None = None
 
 
 class PurchaseOrderCreate(BaseModel):
@@ -80,6 +93,27 @@ class PurchaseOrderCreate(BaseModel):
 class PurchaseOrderStatusUpdate(BaseModel):
     status: str = Field(pattern=STATUS_PATTERN)
     reason: str | None = None
+    # Required when marking an order paid: when, how, and the cheque / bank / M-Pesa reference.
+    paid_on: date | None = None
+    payment_method: str | None = Field(default=None, pattern=PAYMENT_METHOD_PATTERN)
+    payment_reference: str | None = Field(default=None, max_length=64)
+
+    @field_validator("payment_reference", mode="before")
+    @classmethod
+    def _clean(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+    @model_validator(mode="after")
+    def _paying_needs_the_details(self) -> "PurchaseOrderStatusUpdate":
+        if self.status == "paid":
+            if self.payment_method is None:
+                raise ValueError("Say how it was paid (cash, bank, mobile money or cheque)")
+            if self.paid_on is not None and self.paid_on > date.today():
+                raise ValueError("The payment date cannot be in the future")
+        return self
 
 
 class PurchaseOrderStatusEventOut(BaseModel):
@@ -107,6 +141,11 @@ class PurchaseOrderOut(BaseModel):
     total_amount: Decimal
     items: list[PurchaseOrderItemOut]
     created_at: datetime
+    paid_on: date | None = None
+    payment_method: str | None = None
+    payment_reference: str | None = None
+    finance_recorded: bool = False          # the non-stock lines have been booked to Finance
+    finance_amount: Decimal = Decimal("0")  # what is (or will be) booked to Finance: the lines that are not stock items
 
 
 class PurchaseOrderDetailOut(PurchaseOrderOut):
