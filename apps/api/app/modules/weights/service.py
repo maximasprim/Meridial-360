@@ -39,7 +39,7 @@ async def _load(db: AsyncSession, org_id: uuid.UUID, statuses=LIVE_STATUSES, ani
     q = (select(Animal, FeedlotAnimal, IntakeBatch)
          .outerjoin(FeedlotAnimal, FeedlotAnimal.animal_id == Animal.id)
          .outerjoin(IntakeBatch, IntakeBatch.id == FeedlotAnimal.intake_batch_id)
-         .where(Animal.organization_id == org_id))
+         .where(Animal.organization_id == org_id, Animal.status != "voided"))
     if statuses:
         q = q.where(Animal.status.in_(statuses))
     if animal_id:

@@ -222,7 +222,7 @@ async def _sales(db, org_id, tz: str, keys: list[str], start: date, end: date, c
 async def _herd(db, org_id, cycle: CycleSel | None = None) -> s.HerdAnalytics:
     scope = [] if cycle is None else [Animal.id.in_(cyc_resolve.animal_ids_in(org_id, cycle))]
     status_rows = (await db.execute(
-        select(Animal.status, func.count(Animal.id)).where(Animal.organization_id == org_id, *scope)
+        select(Animal.status, func.count(Animal.id)).where(Animal.organization_id == org_id, Animal.status != "voided", *scope)
         .group_by(Animal.status).order_by(func.count(Animal.id).desc())
     )).all()
     species_rows = (await db.execute(

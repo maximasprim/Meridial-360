@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.events import publish
 from app.modules.breeding.models import BreedingRecord, PregnancyCheck
 from app.modules.breeding import schemas
-from app.modules.livestock.service import get_animal, record_external_event
+from app.modules.livestock.service import ensure_not_voided, get_animal, record_external_event
 from app.modules.livestock import schemas as livestock_schemas
 from app.modules.livestock.service import create_animal as create_livestock_animal
 
@@ -25,10 +25,12 @@ async def create_breeding_record(
     db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, req: schemas.BreedingRecordCreate,
 ) -> BreedingRecord:
     dam = await get_animal(db, req.dam_id, org_id)
+    ensure_not_voided(dam)
     if dam.sex != "female":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "dam_id must reference a female animal")
     if req.sire_id:
         sire = await get_animal(db, req.sire_id, org_id)
+        ensure_not_voided(sire)
         if sire.sex != "male":
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "sire_id must reference a male animal")
 

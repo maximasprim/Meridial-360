@@ -350,7 +350,7 @@ async def list_org_livestock(
     admin: PlatformAdmin = Depends(require_write_access),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(Animal).where(Animal.organization_id == org_id))
+    result = await db.execute(select(Animal).where(Animal.organization_id == org_id, Animal.status != "voided"))
     return list(result.scalars().all())
 
 

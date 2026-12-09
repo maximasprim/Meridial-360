@@ -15,7 +15,7 @@ interface RegisterResult { created: number; results: { animal_number: string; st
 
 export function BatchesTab() {
   const qc = useQueryClient();
-  const { current, cycles } = useCycle();
+  const { current, cycles, cyclesLoading } = useCycle();
   const pickable = cycles.filter((c) => c.status !== "closed");
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [saleOpen, setSaleOpen] = useState(false);
@@ -33,6 +33,10 @@ export function BatchesTab() {
   const intake = useQuery<IntakeBatch[]>({ queryKey: ["feedlot", "batches"], queryFn: () => apiFetch<IntakeBatch[]>("/api/v1/feedlot/intake-batches") });
   const sales = useQuery<SaleBatch[]>({ queryKey: ["feedlot", "sale-batches"], queryFn: () => apiFetch<SaleBatch[]>("/api/v1/feedlot/sale-batches") });
   const refresh = () => qc.invalidateQueries({ queryKey: ["feedlot"] });
+  // Both lists (and the cycle names on the intake rows) appear in the same moment. They come from separate requests that finish at
+  // different times, so until every one has answered for the first time both cards show "Loading…". A list that fails still ends the
+  // wait (isPending is false on error) and shows its own error; a refresh after saving keeps the current rows on screen throughout.
+  const settling = intake.isPending || sales.isPending || cyclesLoading;
 
   const money = (v: string) => (v === "" ? "0" : v);
   const makeIntake = useMutation({
@@ -71,10 +75,11 @@ export function BatchesTab() {
           <h2 className="font-display text-lg text-forest">Intake batches</h2>
           <Button onClick={() => { setError(null); setIb({ ...ib, farm_id: ib.farm_id || farms.data?.[0]?.id || "", cycle: current && current.status !== "closed" ? current.id : "" }); setIntakeOpen(true); }}>+ New intake batch</Button>
         </div>
-        {intake.error && <ErrorState message={errMsg(intake.error, "Failed to load batches")} />}
-        {intake.data && intake.data.length === 0 && <EmptyState title="No intake batches" body="Create one when a group of animals arrives, then add the animals with their entry weights." />}
+        {settling && <p className="text-sm text-muted">Loading…</p>}
+        {!settling && intake.error && <ErrorState message={errMsg(intake.error, "Failed to load batches")} />}
+        {!settling && intake.data && intake.data.length === 0 && <EmptyState title="No intake batches" body="Create one when a group of animals arrives, then add the animals with their entry weights." />}
         <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
-          {(intake.data ?? []).map((b) => (
+          {(settling ? [] : intake.data ?? []).map((b) => (
             <tr key={b.id} className="border-b border-hairline/60">
               <td className="py-2"><div className="font-medium"><button type="button" className="text-left hover:text-brass hover:underline" title="Open this batch" onClick={() => setViewIntake(b.id)}>{b.name}</button>{b.production_cycle_id && <span className="ml-2 rounded-full border border-forest/30 bg-forest/10 px-2 py-0.5 text-[11px] font-normal text-forest">{cycles.find((c) => c.id === b.production_cycle_id)?.name ?? "cycle"}</span>}</div><div className="text-xs text-muted">{formatDate(b.delivered_on)}{b.source ? ` · ${b.source}` : ""} · {b.sex_class}{b.target_weight_kg ? ` · target ${Number(b.target_weight_kg)} kg` : ""}</div></td>
               <td className="text-right text-xs">{b.head_registered} of {b.head_purchased} added<div className="text-muted">KES {kes(b.landed_cost_per_head)} / head</div></td>
@@ -88,10 +93,11 @@ export function BatchesTab() {
           <h2 className="font-display text-lg text-forest">Sale batches</h2>
           <Button onClick={() => { setError(null); setSaleOpen(true); }}>+ New sale batch</Button>
         </div>
-        {sales.error && <ErrorState message={errMsg(sales.error, "Failed to load sale batches")} />}
-        {sales.data && sales.data.length === 0 && <EmptyState title="No sale batches" body="A sale batch is one dispatch day. Create it, then record the animals sold on the Sales & exits tab." />}
+        {settling && <p className="text-sm text-muted">Loading…</p>}
+        {!settling && sales.error && <ErrorState message={errMsg(sales.error, "Failed to load sale batches")} />}
+        {!settling && sales.data && sales.data.length === 0 && <EmptyState title="No sale batches" body="A sale batch is one dispatch day. Create it, then record the animals sold on the Sales & exits tab." />}
         <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
-          {(sales.data ?? []).map((b) => (
+          {(settling ? [] : sales.data ?? []).map((b) => (
             <tr key={b.id} className="border-b border-hairline/60">
               <td className="py-2"><div className="font-medium"><button type="button" className="text-left hover:text-brass hover:underline" title="Open this sale" onClick={() => setViewSale(b.id)}>Sale {b.batch_number}</button></div><div className="text-xs text-muted">{formatDate(b.sold_on)}{b.buyer_name ? ` · ${b.buyer_name}` : ""}</div></td>
               <td className="text-right text-xs">{b.price_per_kg ? `KES ${b.price_per_kg}/kg` : "no price set"}</td>

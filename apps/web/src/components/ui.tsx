@@ -57,6 +57,7 @@ const statusStyles: Record<string, string> = {
   transferred: "bg-muted/10 text-muted border-muted/30",
   missing: "bg-clay/10 text-clay border-clay/30",
   archived: "bg-muted/10 text-muted border-muted/30",
+  voided: "bg-clay/10 text-clay border-clay/30 line-through",
   // Crop planting statuses
   growing: "bg-moss/10 text-moss border-moss/30",
   ready_for_harvest: "bg-brass/10 text-brass-dark border-brass/30",

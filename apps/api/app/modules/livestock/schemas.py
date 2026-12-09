@@ -61,6 +61,24 @@ class StatusChangeRequest(BaseModel):
     reason: str | None = None
 
 
+class AnimalVoidRequest(BaseModel):
+    """Delete an animal that was entered by mistake. The reason is mandatory and goes into the audit trail."""
+    reason: str = Field(min_length=3, max_length=255)
+
+
+class AnimalRestoreRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=255)
+    # Only needed when the original animal number has since been given to another animal.
+    animal_number: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class AnimalVoidCheck(BaseModel):
+    can_void: bool
+    blockers: list[str]
+    original_animal_number: str
+    acquisition_cost_to_reverse: Decimal
+
+
 class AnimalOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID

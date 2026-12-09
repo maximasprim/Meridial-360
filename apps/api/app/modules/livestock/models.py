@@ -13,11 +13,12 @@ from app.core.database import Base, UUIDPKMixin, TimestampMixin
 ANIMAL_STATUSES = (
     "active", "for_sale", "reserved", "sold", "transferred",
     "deceased", "missing", "quarantined", "archived", "culled",
+    "voided",   # entered by mistake and set aside (see voiding.py) - hidden everywhere, restorable
 )
 
 # Terminal statuses that must exclude the animal from active-herd calculations
 # (spec §52.7 - "Animal death must remove it from active herd calculations").
-INACTIVE_STATUSES = ("sold", "transferred", "deceased", "archived", "culled")
+INACTIVE_STATUSES = ("sold", "transferred", "deceased", "archived", "culled", "voided")
 
 
 class Animal(Base, UUIDPKMixin, TimestampMixin):

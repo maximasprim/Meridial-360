@@ -83,7 +83,7 @@ async def export_livestock_csv(
     """Spec §44 - CSV export. Excel (.xlsx) export is still deferred - no
     spreadsheet-writing dependency exists in this build yet - but PDF export
     is now available at the sibling `.pdf` endpoint below (this session)."""
-    aq = select(Animal).where(Animal.organization_id == user.organization_id)
+    aq = select(Animal).where(Animal.organization_id == user.organization_id, Animal.status != "voided")
     if cycle is not None:
         aq = aq.where(Animal.id.in_(cyc_resolve.animal_ids_in(user.organization_id, cycle)))
     result = await db.execute(aq)

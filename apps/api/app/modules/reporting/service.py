@@ -263,7 +263,7 @@ async def profitability_report(db: AsyncSession, org_id: uuid.UUID, cycle: Cycle
 
     Sales made outside the web shop (recorded in the feedlot module, manually or via
     the worksheet import) are folded in per animal; culled/died animals show as losses."""
-    aq = select(Animal).where(Animal.organization_id == org_id)
+    aq = select(Animal).where(Animal.organization_id == org_id, Animal.status != "voided")
     if cycle is not None:
         aq = aq.where(Animal.id.in_(cyc_resolve.animal_ids_in(org_id, cycle)))
     animals_result = await db.execute(aq)
@@ -379,7 +379,7 @@ async def render_livestock_report_pdf(db: AsyncSession, org_id: uuid.UUID, cycle
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
     import io
 
-    aq = select(Animal).where(Animal.organization_id == org_id)
+    aq = select(Animal).where(Animal.organization_id == org_id, Animal.status != "voided")
     if cycle is not None:
         aq = aq.where(Animal.id.in_(cyc_resolve.animal_ids_in(org_id, cycle)))
     result = await db.execute(aq)

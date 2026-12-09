@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { AnimalPhotoCard } from "@/components/animal-photo";
 import { Can } from "@/components/can";
+import { DeleteAnimalButton, VoidedBanner } from "@/components/animal-void";
 import { EditEntityModal } from "@/components/edit-entity-modal";
 import { useCan } from "@/lib/use-auth";
 import { useHiddenTabs } from "@/lib/use-hidden-tabs";
@@ -40,6 +41,7 @@ const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   culled: [],
   missing: ["active", "deceased"],
   archived: [],
+  voided: [],   // deleted by mistake: only the Restore action on the banner leaves this status
 };
 
 export default function AnimalDetailPage() {
@@ -266,7 +268,8 @@ export default function AnimalDetailPage() {
           <div className="mb-2 flex items-center gap-3">
             <TagChip>{a.animal_number}</TagChip>
             <StatusBadge status={a.status} />
-            {can("livestock.update") && <button type="button" onClick={() => setEditOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}
+            {can("livestock.update") && a.status !== "voided" && <button type="button" onClick={() => setEditOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}
+            <DeleteAnimalButton animal={a} />
           </div>
           <h1 className="font-display text-2xl text-forest">{a.name ?? a.animal_number}</h1>
           <p className="text-sm capitalize text-muted">
@@ -281,6 +284,8 @@ export default function AnimalDetailPage() {
           </div>
         )}
       </div>
+
+      <VoidedBanner animal={a} />
 
       {can("livestock.update") && ALLOWED_TRANSITIONS[a.status]?.length > 0 && (
         <div className="mb-6 flex flex-wrap items-center gap-2">

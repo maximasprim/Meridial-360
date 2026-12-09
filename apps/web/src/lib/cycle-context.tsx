@@ -15,9 +15,11 @@ interface CycleContextValue {
   current: ProductionCycle | undefined;
   /** true when the selection comes from the farm's "open on the running cycle" setting, not the person's own choice */
   fromDefault: boolean;
+  /** true until the cycle list has loaded (or failed), so a screen that shows cycle names can wait for it instead of popping them in late */
+  cyclesLoading: boolean;
 }
 
-const Ctx = createContext<CycleContextValue>({ cycleId: null, setCycleId: () => {}, cycles: [], current: undefined, fromDefault: false });
+const Ctx = createContext<CycleContextValue>({ cycleId: null, setCycleId: () => {}, cycles: [], current: undefined, fromDefault: false, cyclesLoading: false });
 export const useCycle = () => useContext(Ctx);
 
 // Reference data that does not depend on which cycle is selected, so it is kept across a switch.
@@ -68,6 +70,7 @@ export function CycleProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<CycleContextValue>(() => ({
     cycleId: resolved.cycleId, setCycleId, cycles, current: cycles.find((c) => c.id === resolved.cycleId), fromDefault: resolved.fromDefault,
-  }), [resolved.cycleId, resolved.fromDefault, setCycleId, cycles]);
+    cyclesLoading: list.isPending,
+  }), [resolved.cycleId, resolved.fromDefault, setCycleId, cycles, list.isPending]);
   return <Ctx.Provider value={value}>{settled ? children : <p className="p-6 text-sm text-muted">Loading…</p>}</Ctx.Provider>;
 }

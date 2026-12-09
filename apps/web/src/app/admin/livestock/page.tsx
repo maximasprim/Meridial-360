@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { Can } from "@/components/can";
+import { VoidedAnimalsPanel } from "@/components/animal-void";
 import { TagChip, StatusBadge, ErrorState, EmptyState, Button, Modal, Select } from "@/components/ui";
 import { ApiError, apiDownload, apiFetch, apiFetchAll, apiUpload } from "@/lib/api";
 import { useCan } from "@/lib/use-auth";
@@ -147,6 +148,8 @@ export default function LivestockListPage() {
           </table>
         </div>
       )}
+
+      {!moduleOff && <VoidedAnimalsPanel />}
 
       <LivestockImportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <Modal open={weighOpen} onClose={() => setWeighOpen(false)} title="Record weights" size="lg">

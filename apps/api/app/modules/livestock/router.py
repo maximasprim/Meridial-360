@@ -8,7 +8,7 @@ from app.core.database import get_db
 from app.modules.identity.deps import require_any_permission, require_permission
 from app.modules.identity.models import User
 from app.modules.farm.models import Farm, Location
-from app.modules.livestock import schemas, service
+from app.modules.livestock import schemas, service, voiding
 from app.modules.livestock.models import Animal, INACTIVE_STATUSES, WeightVoid
 from app.modules.cycles import resolve as cyc_resolve
 from app.modules.cycles.deps import CycleSel, cycle_filter
@@ -53,6 +53,8 @@ async def list_animals(
         query = query.where(Animal.species == species)
     if status_filter:
         query = query.where(Animal.status == status_filter)
+    else:
+        query = query.where(Animal.status != "voided")    # deleted-by-mistake animals only show when asked for (status=voided)
     if farm_id:
         query = query.where(Animal.farm_id == farm_id)
     if active_only:
@@ -121,6 +123,38 @@ async def change_status(
         if "livestock.sell" not in perms:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing required permission: livestock.sell")
     return await service.change_status(db, animal, req, user.id)
+
+
+@router.get("/{animal_id}/void-check", response_model=schemas.AnimalVoidCheck)
+async def void_check(
+    animal_id: uuid.UUID,
+    user: User = Depends(require_permission("livestock.delete")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Dry run for the Delete button: can this animal be deleted, and if not, why not. Changes nothing."""
+    animal = await service.get_animal(db, animal_id, user.organization_id)
+    return await voiding.void_check(db, user.organization_id, animal)
+
+
+@router.post("/{animal_id}/void", response_model=schemas.AnimalOut)
+async def void_animal(
+    animal_id: uuid.UUID,
+    req: schemas.AnimalVoidRequest,
+    user: User = Depends(require_permission("livestock.delete")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an animal that was entered by mistake: set aside (restorable), its acquisition cost reversed in Finance."""
+    return await voiding.void_animal(db, user.organization_id, user.id, animal_id, req.reason.strip())
+
+
+@router.post("/{animal_id}/restore", response_model=schemas.AnimalOut)
+async def restore_animal(
+    animal_id: uuid.UUID,
+    req: schemas.AnimalRestoreRequest,
+    user: User = Depends(require_permission("livestock.delete")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await voiding.restore_animal(db, user.organization_id, user.id, animal_id, req.reason, req.animal_number)
 
 
 @router.get("/{animal_id}/timeline", response_model=list[schemas.AnimalEventOut])

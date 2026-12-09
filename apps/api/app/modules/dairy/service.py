@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.events import publish
 from app.modules.dairy.models import LactationCycle, MilkProductionRecord
 from app.modules.dairy import schemas
-from app.modules.livestock.service import get_animal
+from app.modules.livestock.service import ensure_not_voided, get_animal
 
 # Dairy goats are a well-established, profitable enterprise in the Kenyan
 # market alongside dairy cattle, so this is intentionally widened from
@@ -21,6 +21,7 @@ async def start_lactation_cycle(
     db: AsyncSession, org_id: uuid.UUID, animal_id: uuid.UUID, req: schemas.LactationCycleCreate,
 ) -> LactationCycle:
     animal = await get_animal(db, animal_id, org_id)
+    ensure_not_voided(animal)
     if animal.species not in DAIRY_SPECIES or animal.sex != "female":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Lactation cycles apply to female animals (cattle or goats)")
 
@@ -66,6 +67,7 @@ async def record_milk(
     user_id: uuid.UUID, req: schemas.MilkRecordCreate,
 ) -> MilkProductionRecord:
     animal = await get_animal(db, animal_id, org_id)
+    ensure_not_voided(animal)
 
     dup = await db.execute(
         select(MilkProductionRecord).where(

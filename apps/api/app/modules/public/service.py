@@ -330,7 +330,7 @@ async def get_animal_qr_profile(db: AsyncSession, org_id: uuid.UUID, animal_id: 
     opaque token; nothing here needs authentication to view."""
     result = await db.execute(
         select(Animal, Farm.name).join(Farm, Farm.id == Animal.farm_id).where(
-            Animal.id == animal_id, Animal.organization_id == org_id,
+            Animal.id == animal_id, Animal.organization_id == org_id, Animal.status != "voided",
         )
     )
     row = result.first()

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.events import publish
 from app.modules.health.models import HealthRecord
 from app.modules.health import schemas
-from app.modules.livestock.service import get_animal, record_external_event
+from app.modules.livestock.service import ensure_not_voided, get_animal, record_external_event
 
 
 async def create_health_record(
@@ -16,6 +16,7 @@ async def create_health_record(
     user_id: uuid.UUID, req: schemas.HealthRecordCreate,
 ) -> HealthRecord:
     animal = await get_animal(db, animal_id, org_id)  # 404s + tenant-scopes if missing
+    ensure_not_voided(animal)
 
     performed_at = req.performed_at or datetime.now(timezone.utc)
     record = HealthRecord(

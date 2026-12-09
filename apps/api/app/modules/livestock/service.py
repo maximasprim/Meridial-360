@@ -60,6 +60,12 @@ async def _record_event(
     return event
 
 
+def ensure_not_voided(animal: Animal) -> None:
+    """Writes against an animal that was deleted by mistake are refused: restore it first (livestock/voiding.py)."""
+    if animal.status == "voided":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This animal was deleted. Restore it before changing it.")
+
+
 async def get_animal(db: AsyncSession, animal_id: uuid.UUID, org_id: uuid.UUID) -> Animal:
     result = await db.execute(
         select(Animal).where(Animal.id == animal_id, Animal.organization_id == org_id)
@@ -127,6 +133,7 @@ async def create_animal(
 async def update_animal(
     db: AsyncSession, animal: Animal, req: schemas.AnimalUpdate, user_id: uuid.UUID,
 ) -> Animal:
+    ensure_not_voided(animal)
     changes = req.model_dump(exclude_unset=True)
     for field, value in changes.items():
         setattr(animal, field, value)
@@ -170,6 +177,7 @@ async def change_status(
 async def record_weight(
     db: AsyncSession, animal: Animal, req: schemas.WeightRecordCreate, user_id: uuid.UUID,
 ) -> WeightRecord:
+    ensure_not_voided(animal)
     recorded_at = req.recorded_at or datetime.now(timezone.utc)
     record = WeightRecord(
         animal_id=animal.id, weight_kg=req.weight_kg,
@@ -255,7 +263,7 @@ async def get_herd_summary(db: AsyncSession, org_id: uuid.UUID, cycle: CycleSel 
     out of the router so reporting/service.py can compose it into the
     cross-module dashboard without duplicating the query."""
     scope = [] if cycle is None else [Animal.id.in_(cyc_resolve.animal_ids_in(org_id, cycle))]   # one production cycle's animals
-    base = select(func.count(Animal.id)).where(Animal.organization_id == org_id, *scope)
+    base = select(func.count(Animal.id)).where(Animal.organization_id == org_id, Animal.status != "voided", *scope)
     total = (await db.execute(base)).scalar_one()
     active = (await db.execute(base.where(Animal.status.notin_(INACTIVE_STATUSES)))).scalar_one()
     by_species_rows = await db.execute(

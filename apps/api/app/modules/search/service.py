@@ -31,7 +31,7 @@ async def search(db: AsyncSession, org_id: uuid.UUID, q: str) -> list[schemas.Se
 
     animals = await db.execute(
         select(Animal).where(
-            Animal.organization_id == org_id,
+            Animal.organization_id == org_id, Animal.status != "voided",
             or_(Animal.animal_number.ilike(like), Animal.ear_tag.ilike(like), Animal.rfid.ilike(like)),
         ).limit(_PER_TYPE_LIMIT)
     )
