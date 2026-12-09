@@ -20,7 +20,7 @@ export function WeightAlertsCard() {
   if (q.isError || !q.data || q.data.count === 0) return null;
   const { alerts, threshold, count } = q.data;
   return (
-    <section role="alert" className="mt-6 rounded-lg border border-clay/30 bg-clay/5 px-4 py-3 text-sm">
+    <section role="alert" className="mt-4 rounded-lg border border-clay/30 bg-clay/5 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-medium text-clay">{count} weight{count === 1 ? "" : "s"} to follow up</h2>
         <Link href="/admin/weights" className="text-forest hover:underline">Open weights →</Link>

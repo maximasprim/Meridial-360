@@ -29,7 +29,7 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
-      <p className="mb-6 text-sm text-muted">
+      <p className="mb-4 text-sm text-muted">
         Everything you need to know about the farm, at a glance.
       </p>
 
@@ -38,7 +38,7 @@ export default function DashboardPage() {
 
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             <StatCard label="Total herd" value={String(data.total_animals)} hint={`${data.active_animals} active`} />
             <StatCard
               label="Herd value"
@@ -70,7 +70,7 @@ export default function DashboardPage() {
             />
           </div>
 
-          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {data.low_stock_item_count > 0 && (
               <div className="rounded-lg border border-brass/30 bg-brass/5 px-4 py-3 text-sm text-brass-dark">
                 {data.low_stock_item_count} inventory item{data.low_stock_item_count === 1 ? "" : "s"} running low

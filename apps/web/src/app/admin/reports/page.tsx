@@ -75,7 +75,7 @@ export default function ReportsPage() {
 
         {data && (
           <>
-            <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
               <StatCard label="Income" value={kes(toNumber(data.finance.total_income))} hint={`last ${data.months} month${data.months === 1 ? "" : "s"}`} />
               <StatCard label="Expenses" value={kes(toNumber(data.finance.total_expense))} />
               <StatCard label="Net profit" value={kes(toNumber(data.finance.net))} hint={toNumber(data.finance.net) < 0 ? "Spending exceeded income" : undefined} />

@@ -64,7 +64,7 @@ export default function ProcurementPage() {
 
   return (
     <AdminShell>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl text-forest">Procurement</h1>
           <p className="text-sm text-muted">Suppliers and purchase orders - receiving goods posts real stock movements.</p>
@@ -72,8 +72,8 @@ export default function ProcurementPage() {
         <Button variant="ghost" onClick={() => setImportOpen(true)}>Import suppliers CSV</Button>
       </div>
 
-      <div className="mb-8">
-        <div className="mb-3 flex items-center justify-between">
+      <div className="mb-4">
+        <div className="mb-2 flex items-center justify-between">
           <h2 className="font-display text-lg text-forest">Suppliers</h2>
           <Button onClick={() => { setSupplierError(null); setSupplierModalOpen(true); }}>+ New supplier</Button>
         </div>
@@ -102,7 +102,7 @@ export default function ProcurementPage() {
       </div>
 
       <div>
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between">
           <h2 className="font-display text-lg text-forest">Purchase orders</h2>
           <Button onClick={() => { setPoError(null); setPoModalOpen(true); }}>+ New purchase order</Button>
         </div>

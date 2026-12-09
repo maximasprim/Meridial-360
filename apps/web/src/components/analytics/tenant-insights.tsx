@@ -29,7 +29,7 @@ export function TenantInsights() {
   const crops = catalog?.crops_enabled !== false;
 
   return (
-    <section className="mt-10" aria-labelledby="insights-heading">
+    <section className="mt-4" aria-labelledby="insights-heading">
       <div className="mb-4 flex items-end justify-between">
         <div>
           <h2 id="insights-heading" className="font-display text-xl text-forest">Insights</h2>
@@ -44,7 +44,7 @@ export function TenantInsights() {
       {isError && <p className="rounded-lg border border-hairline bg-white/60 px-4 py-3 text-sm text-muted">Charts are unavailable right now. The figures above are unaffected.</p>}
 
       {data && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           <IncomeExpenseCard finance={data.finance} className="lg:col-span-2" />
           <ExpenseBreakdownCard finance={data.finance} />
           {livestock ? <HerdBySpeciesCard herd={data.herd} /> : <OrdersByStatusCard sales={data.sales} />}

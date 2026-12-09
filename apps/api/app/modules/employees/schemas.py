@@ -97,6 +97,7 @@ class EmployeeUpdate(EmployeeProfileFields):
     email: EmailStr | None = None
     department: str | None = None
     job_title: str | None = None
+    hire_date: date | None = None
     employment_type: str | None = Field(default=None, pattern=EMPLOYMENT_TYPE_PATTERN)
     assigned_farm_id: uuid.UUID | None = None
     assigned_location_id: uuid.UUID | None = None
