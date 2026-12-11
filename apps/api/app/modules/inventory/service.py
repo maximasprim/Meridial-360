@@ -217,6 +217,19 @@ async def record_movement(
         performed_by=user_id, moved_at=moved_at, production_cycle_id=req.production_cycle_id,
     )
     db.add(movement)
+    spend = (
+        req.movement_type in ("consumption", "wastage", "expired") and effective_unit_cost is not None
+        # a zero-value use is not an expense (the old handler also dropped it: its amount had to be above zero)
+        and abs(Decimal(str(signed_qty))) * Decimal(str(effective_unit_cost)) >= Decimal("0.005")
+    )
+    if spend:
+        # Same transaction as the movement: the stock use and its ledger expense exist together or not at all (this used
+        # to be an event handler running after the commit, whose failures were silently swallowed).
+        from app.modules.finance.stock_posting import stage_stock_expense
+        await stage_stock_expense(
+            db, org_id, user_id, item=item, movement=movement, unit_cost=effective_unit_cost,
+            estimated=req.unit_cost is None, animal_id=req.animal_id,
+        )
     await db.commit()
     await db.refresh(movement)
 
@@ -231,14 +244,10 @@ async def record_movement(
             "organization_id": str(org_id), "item_id": str(item_id), "expiry_date": str(req.expiry_date),
         })
 
-    # Spec §23 - feed/medicine/etc. consumption is real farm spend and belongs
-    # in the finance ledger, not just the inventory ledger. Only fires for
-    # outbound movements with a known unit_cost (purchases/opening balances
-    # are asset acquisitions, not expenses, until consumed) - "known" now
-    # includes the FIFO-estimated cost above, not only an explicitly-supplied
-    # one, closing the gap where an unpriced consumption silently generated
-    # no expense at all.
-    if req.movement_type in ("consumption", "wastage", "expired") and effective_unit_cost is not None:
+    # Spec §23 - feed/medicine/etc. consumption is real farm spend and belongs in the finance ledger, not just the
+    # inventory ledger. The ledger expense itself is written above, in the movement's own transaction (finance/
+    # stock_posting.py); this event stays for anything else that wants to react to spend.
+    if spend:
         await publish("InventorySpend", {
             "organization_id": str(org_id), "item_id": str(item_id), "item_name": item.name,
             "item_category": item.category, "movement_type": req.movement_type,

@@ -372,6 +372,10 @@ export interface FinanceTransaction {
   created_at: string;
   production_cycle_id?: string | null;
   effective_cycle_id?: string | null;
+  // Set on the expense of stock that was used up; the cost may be an unconfirmed FIFO estimate.
+  stock_movement_id?: string | null;
+  cost_estimated?: boolean;
+  cost_reviewed?: boolean;
 }
 
 export interface FinanceSummary {
@@ -382,6 +386,8 @@ export interface FinanceSummary {
   net_income: string;
   income_by_category: Record<string, string>;
   expense_by_category: Record<string, string>;
+  /** Part of total_expense that still rests on an unconfirmed stock-cost estimate. */
+  estimated_expense?: string;
 }
 
 export interface AnimalProfitabilityDetail {

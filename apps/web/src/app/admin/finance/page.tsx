@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { Can } from "@/components/can";
@@ -10,23 +10,20 @@ import type { FinanceTransaction, FinanceSummary, ProfitabilityReport } from "@/
 import { clsx } from "clsx";
 import { useCycle } from "@/lib/cycle-context";
 import { formatDate } from "@/lib/format";
+import type { EstimatedCostItem, EstimatedCosts, FinanceBasis } from "@/lib/finance-accounts-types";
+import {
+  BalanceSheetView, BasisToggle, CashAccountsView, CashFlowView, FORMAL_TABS, FundingView, GeneralLedgerView, IncomeStatementView,
+  MANAGEMENT_TABS, PAYMENT_ACCOUNT_OPTIONS, ReviewCostModal, TrialBalanceView, readStoredBasis, storeBasis,
+} from "@/components/finance-accounts";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, categoriesFor, categoryLabel } from "@/lib/finance-categories";
 
-const TABS = ["Summary", "Transactions", "Profitability", "By activity & farm"] as const;
-type Tab = (typeof TABS)[number];
-
-const CATEGORIES = [
-  "livestock_sale", "milk_sale", "other_revenue", "livestock_acquisition", "feed",
-  "veterinary", "labour", "transport", "utilities", "maintenance", "equipment",
-  "marketing", "payment_processing_fee", "other_expense",
-  "crop_sale", "fodder_sale", "poultry_sale", "egg_sale", "fish_sale", "rabbit_sale", "training_revenue",
-  "seed", "fertilizer", "chemicals", "fuel", "lease", "insurance",
-] as const;
+type Tab = (typeof MANAGEMENT_TABS)[number] | (typeof FORMAL_TABS)[number];
 
 const ACTIVITIES = ["livestock", "feedlot", "dairy", "crops", "fodder", "poultry", "fish", "rabbits", "training", "general"] as const;
 
 interface TxnBody {
   transaction_type: string; category: string; amount: string; transaction_date: string; description?: string;
-  farm_id?: string; activity?: string; production_cycle_id?: string | null;
+  farm_id?: string; activity?: string; production_cycle_id?: string | null; payment_account?: string;
 }
 interface ActivityRow { activity: string; income: number; expense: number; net: number; margin_pct: number | null }
 interface FarmRow { farm_id: string | null; farm_name: string; income: number; expense: number; net: number }
@@ -47,9 +44,23 @@ function today() {
 
 export default function FinancePage() {
   const { cycles } = useCycle();
+  const [basis, setBasis] = useState<FinanceBasis>("management");
   const [tab, setTab] = useState<Tab>("Summary");
   const [startDate, setStartDate] = useState(firstOfMonth());
   const [endDate, setEndDate] = useState(today());
+  const [reviewing, setReviewing] = useState<EstimatedCostItem | null>(null);
+
+  // Remember which view the person last used (management stays the default).
+  useEffect(() => {
+    const stored = readStoredBasis();
+    if (stored === "formal") { setBasis("formal"); setTab(FORMAL_TABS[0]); }
+  }, []);
+  const switchBasis = (next: FinanceBasis) => {
+    setBasis(next);
+    storeBasis(next);
+    setTab(next === "formal" ? FORMAL_TABS[0] : MANAGEMENT_TABS[0]);
+  };
+  const tabs: readonly Tab[] = basis === "formal" ? FORMAL_TABS : MANAGEMENT_TABS;
   const [modalOpen, setModalOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -64,6 +75,12 @@ export default function FinancePage() {
     queryFn: () => apiFetch<FinanceTransaction[]>("/api/v1/finance/transactions"),
     enabled: tab === "Transactions",
   });
+  const estimatedQuery = useQuery<EstimatedCosts>({
+    queryKey: ["finance-estimated"],
+    queryFn: () => apiFetch<EstimatedCosts>("/api/v1/finance/stock-costs/estimated"),
+    enabled: basis === "management" && (tab === "Transactions" || tab === "Summary"),
+  });
+  const estimatedByTxn = new Map((estimatedQuery.data?.items ?? []).map((i) => [i.finance_transaction_id, i]));
   const profitabilityQuery = useQuery<ProfitabilityReport>({
     queryKey: ["profitability"],
     queryFn: () => apiFetch<ProfitabilityReport>("/api/v1/reports/profitability"),
@@ -97,13 +114,20 @@ export default function FinancePage() {
       <div className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl text-forest">Finance</h1>
-          <p className="text-sm text-muted">Income, expenses, and per-animal profitability.</p>
+          <p className="text-sm text-muted">
+            {basis === "formal"
+              ? "Formal double-entry accounts, built from the same records."
+              : "Income, expenses, and per-animal profitability."}
+          </p>
         </div>
-        <Can permission="finance.create"><Button onClick={() => { setFormError(null); setModalOpen(true); }}>+ Record transaction</Button></Can>
+        <div className="flex flex-wrap items-center gap-3">
+          <BasisToggle value={basis} onChange={switchBasis} />
+          <Can permission="finance.create"><Button onClick={() => { setFormError(null); setModalOpen(true); }}>+ Record transaction</Button></Can>
+        </div>
       </div>
 
       <div className="mb-6 flex gap-1 border-b border-hairline">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -117,6 +141,20 @@ export default function FinancePage() {
         ))}
       </div>
 
+      {basis === "management" && tab === "Cash flow" && (
+        <CashFlowView start={startDate} end={endDate} onStart={setStartDate} onEnd={setEndDate} />
+      )}
+      {basis === "formal" && tab === "Trial balance" && <TrialBalanceView asOf={endDate} onAsOf={setEndDate} />}
+      {basis === "formal" && tab === "Income statement" && (
+        <IncomeStatementView start={startDate} end={endDate} onStart={setStartDate} onEnd={setEndDate} />
+      )}
+      {basis === "formal" && tab === "Balance sheet" && <BalanceSheetView asOf={endDate} onAsOf={setEndDate} />}
+      {basis === "formal" && tab === "Cash & bank" && <CashAccountsView asOf={endDate} onAsOf={setEndDate} />}
+      {basis === "formal" && tab === "General ledger" && (
+        <GeneralLedgerView start={startDate} end={endDate} onStart={setStartDate} onEnd={setEndDate} />
+      )}
+      {basis === "formal" && tab === "Funding & transfers" && <FundingView />}
+
       {tab === "Summary" && (
         <div>
           <div className="mb-4 flex items-end gap-3">
@@ -129,6 +167,12 @@ export default function FinancePage() {
           )}
           {summaryQuery.data && (
             <>
+              {Number(summaryQuery.data.estimated_expense ?? 0) > 0 && (
+                <p className="mb-3 rounded-md border border-brass/40 bg-brass/10 px-3 py-2 text-sm text-ink">
+                  KES {Number(summaryQuery.data.estimated_expense).toLocaleString()} of these expenses is stock used at an <em>estimated</em> cost.{" "}
+                  <button type="button" className="font-medium text-forest underline" onClick={() => setTab("Transactions")}>Review estimated costs</button>
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <StatCard label="Income" value={`KES ${Number(summaryQuery.data.total_income).toLocaleString()}`} />
                 <StatCard label="Expenses" value={`KES ${Number(summaryQuery.data.total_expense).toLocaleString()}`} />
@@ -199,7 +243,18 @@ export default function FinancePage() {
                     <td className="py-2 capitalize text-muted">{t.category.replace(/_/g, " ")}</td>
                     <td className="py-2 font-medium text-ink">KES {Number(t.amount).toLocaleString()}</td>
                     <td className="py-2 text-muted">{cycles.find((c) => c.id === (t.effective_cycle_id ?? t.production_cycle_id))?.name ?? "-"}</td>
-                    <td className="py-2 text-muted">{t.description ?? "-"}</td>
+                    <td className="py-2 text-muted">
+                      {t.description ?? "-"}
+                      {t.cost_estimated && (
+                        <span className="ml-2 rounded-full bg-brass/20 px-2 py-0.5 text-xs font-medium text-ink" title="Priced from your oldest purchases because no cost was entered">Estimated</span>
+                      )}
+                      {t.cost_estimated && estimatedByTxn.get(t.id) && (
+                        <Can permission="finance.create">
+                          <button type="button" className="ml-2 text-xs font-medium text-forest underline" onClick={() => setReviewing(estimatedByTxn.get(t.id) ?? null)}>Review cost</button>
+                        </Can>
+                      )}
+                      {t.cost_reviewed && <span className="ml-2 text-xs text-moss">Reviewed</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -332,6 +387,8 @@ export default function FinancePage() {
         </div>
       )}
 
+      <ReviewCostModal item={reviewing} onClose={() => setReviewing(null)} />
+
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record transaction">
         <TransactionForm error={formError} pending={createTransaction.isPending} farms={farmsQuery.data ?? []} onSubmit={(body) => createTransaction.mutate(body)} />
       </Modal>
@@ -351,7 +408,8 @@ function TransactionForm({
   pending: boolean;
 }) {
   const [type, setType] = useState<"income" | "expense">("expense");
-  const [category, setCategory] = useState<string>(CATEGORIES[0]);
+  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [paymentAccount, setPaymentAccount] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today());
   const [description, setDescription] = useState("");
@@ -365,21 +423,30 @@ function TransactionForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit({ transaction_type: type, category, amount, transaction_date: date, description: description || undefined, farm_id: farmId || undefined, activity: activity || undefined, production_cycle_id: cycle || null });
+        onSubmit({ transaction_type: type, category, amount, transaction_date: date, description: description || undefined, farm_id: farmId || undefined, activity: activity || undefined, production_cycle_id: cycle || null, payment_account: paymentAccount || undefined });
       }}
       className="space-y-3"
     >
       {error && <ErrorState message={error} />}
-      <Select id="txn-type" label="Type" value={type} onChange={(e) => setType(e.target.value as "income" | "expense")}>
+      <Select id="txn-type" label="Type" value={type} onChange={(e) => {
+        const next = e.target.value as "income" | "expense";
+        setType(next);
+        if (!categoriesFor(next).includes(category)) setCategory(categoriesFor(next)[0]);      // offer a category that fits the type
+      }}>
         <option value="income">Income</option>
         <option value="expense">Expense</option>
       </Select>
       <Select id="txn-category" label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
-        {CATEGORIES.map((c) => (
-          <option key={c} value={c}>
-            {c.replace(/_/g, " ")}
-          </option>
+        {[...(type === "income" ? [["Income categories", INCOME_CATEGORIES], ["Expense categories", EXPENSE_CATEGORIES]]
+                                : [["Expense categories", EXPENSE_CATEGORIES], ["Income categories", INCOME_CATEGORIES]])].map(([label, list]) => (
+          <optgroup key={label as string} label={label as string}>
+            {(list as readonly string[]).map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+          </optgroup>
         ))}
+      </Select>
+      <Select id="txn-account" label={type === "income" ? "Received through" : "Paid through"} required value={paymentAccount} onChange={(e) => setPaymentAccount(e.target.value)}>
+        <option value="">Choose…</option>
+        {PAYMENT_ACCOUNT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </Select>
       <div className="grid grid-cols-2 gap-4">
         <Input id="txn-amount" label="Amount (KES)" type="number" min="0" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} />

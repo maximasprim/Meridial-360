@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import String, Numeric, Date, DateTime, Integer, ForeignKey
+from sqlalchemy import Boolean, CheckConstraint, String, Numeric, Date, DateTime, Integer, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -70,3 +70,78 @@ class InvoiceCounter(Base):
 
     organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     next_number: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class FinanceStockLink(Base, UUIDPKMixin):
+    """Ties a ledger expense to the stock movement (consumption / wastage / expiry) that produced it, and records whether
+    its cost was ESTIMATED because the caller gave none. Lives beside the two append-only ledgers instead of as a column
+    on them. Written in the SAME transaction as the movement and the expense, so the three exist together or not at all."""
+    __tablename__ = "finance_stock_links"
+    __table_args__ = (
+        UniqueConstraint("finance_transaction_id", name="uq_stock_link_transaction"),
+        UniqueConstraint("stock_movement_id", name="uq_stock_link_movement"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    finance_transaction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("finance_transactions.id"))
+    stock_movement_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("stock_movements.id"))
+    cost_estimated: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class StockCostReview(Base, UUIDPKMixin):
+    """An estimated stock cost that someone confirmed or corrected (once per movement). A correction also points at the
+    adjusting ledger row it created, because the ledger itself is never edited."""
+    __tablename__ = "stock_cost_reviews"
+    __table_args__ = (UniqueConstraint("stock_movement_id", name="uq_stock_cost_review_movement"),)
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    stock_movement_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("stock_movements.id"))
+    old_unit_cost: Mapped[float] = mapped_column(Numeric(12, 2))
+    new_unit_cost: Mapped[float] = mapped_column(Numeric(12, 2))
+    adjustment_transaction_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("finance_transactions.id"), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+EQUITY_ENTRY_TYPES = ("opening_balance", "capital_contribution", "drawing", "loan_received", "loan_repayment", "transfer")
+# The kinds of account money moves through. Anything not yet classified is shown separately, never guessed.
+PAYMENT_ACCOUNTS = ("cash", "bank", "mobile_money")
+
+
+class FinanceEquityEntry(Base, UUIDPKMixin):
+    """Money that moves without being income or expense: the cash the business started with, capital the owner puts in,
+    drawings the owner takes out, a loan received, a loan repayment (principal only; interest is an ordinary expense) and a
+    transfer between two of the business's own accounts. `payment_account` is the account the money moved through (the
+    "from" account of a transfer); `to_account` is only for transfers. Append-only (a mistake is fixed with an opposite
+    entry), like the rest of the finance data."""
+    __tablename__ = "finance_equity_entries"
+    __table_args__ = (
+        CheckConstraint("entry_type in ('opening_balance','capital_contribution','drawing','loan_received','loan_repayment','transfer')",
+                        name="valid_equity_entry_type"),
+        CheckConstraint("amount > 0", name="equity_entry_amount_positive"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    entry_type: Mapped[str] = mapped_column(String(24))
+    amount: Mapped[float] = mapped_column(Numeric(12, 2))
+    entry_date: Mapped[date] = mapped_column(Date, index=True)
+    payment_account: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    to_account: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class CashAccountAssignment(Base, UUIDPKMixin):
+    """Which kind of account (cash on hand, bank, mobile money) a payment went through, for a record that did not say: a
+    ledger row, a purchase-order payment, a cash stock purchase. Keyed by that record's id. The ledgers are append-only, so
+    this lives beside them; the LATEST assignment for a source wins, which is how a wrong one is corrected."""
+    __tablename__ = "cash_account_assignments"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    payment_account: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

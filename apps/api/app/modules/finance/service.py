@@ -24,6 +24,12 @@ async def record_transaction(
         production_cycle_id=getattr(req, "production_cycle_id", None),
     )
     db.add(txn)
+    account = getattr(req, "payment_account", None)
+    if account:
+        # Same transaction as the row itself, so a row never exists with a half-saved account.
+        from app.modules.finance.models import CashAccountAssignment
+        await db.flush()
+        db.add(CashAccountAssignment(organization_id=org_id, source_id=txn.id, payment_account=account, created_by=user_id))
     await db.commit()
     await db.refresh(txn)
     return txn
@@ -53,7 +59,19 @@ async def list_transactions(
     result = await db.execute(query.order_by(FinanceTransaction.transaction_date.desc()))
     rows = list(result.scalars().all())
     await _attach_effective_cycle(db, rows)
+    await _attach_stock_links(db, org_id, rows)
     return rows
+
+
+async def _attach_stock_links(db: AsyncSession, org_id: uuid.UUID, rows: list[FinanceTransaction]) -> None:
+    """Mark rows that are the expense of used-up stock, and whether their cost is still an unconfirmed estimate."""
+    from app.modules.finance.stock_posting import link_info
+    info = await link_info(db, org_id, [r.id for r in rows])
+    for r in rows:
+        extra = info.get(r.id)
+        r.stock_movement_id = extra["stock_movement_id"] if extra else None
+        r.cost_estimated = extra["cost_estimated"] if extra else False
+        r.cost_reviewed = extra["cost_reviewed"] if extra else False
 
 
 async def _attach_effective_cycle(db: AsyncSession, rows: list[FinanceTransaction]) -> None:
@@ -89,11 +107,14 @@ async def get_summary(db: AsyncSession, org_id: uuid.UUID, start_date: date, end
 
     total_income = sum(income_by_category.values(), Decimal("0"))
     total_expense = sum(expense_by_category.values(), Decimal("0"))
+    from app.modules.finance.stock_posting import estimated_unreviewed_total
+    estimated = await estimated_unreviewed_total(db, org_id, start_date, end_date) if cycle is None else Decimal("0")
 
     return schemas.FinanceSummary(
         start_date=start_date, end_date=end_date,
         total_income=total_income, total_expense=total_expense, net_income=total_income - total_expense,
         income_by_category=income_by_category, expense_by_category=expense_by_category,
+        estimated_expense=estimated,
     )
 
 

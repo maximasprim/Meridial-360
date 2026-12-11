@@ -150,5 +150,6 @@ def register_finance_event_handlers() -> None:
     subscribe("AnimalAcquired", on_animal_acquired)
     subscribe("PaymentSucceeded", on_payment_succeeded)
     subscribe("HealthRecordCreated", on_health_cost_incurred)
-    subscribe("InventorySpend", on_inventory_spend)
+    # InventorySpend is NOT subscribed any more: the expense is written inside the stock movement's own transaction
+    # (finance/stock_posting.py), so booking it again here would count the spend twice.
     subscribe("AssetDisposed", on_asset_disposed)
