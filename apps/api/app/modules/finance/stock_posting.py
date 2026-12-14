@@ -47,6 +47,15 @@ def local_date(moment: datetime, tz_name: str | None) -> date:
     return moment.astimezone(zone).date()
 
 
+def ledger_date(moment: datetime, tz_name: str | None) -> date:
+    """The day a stock movement is booked on: the organisation's own calendar day, but never later than the server's today.
+
+    The rest of the system measures "today" by the server's date, so between midnight Nairobi time and 03:00 (21:00-24:00
+    UTC, when the two calendars disagree) an entry made right now would be dated tomorrow and drop out of every "up to
+    today" report until the server catches up. A back-dated movement keeps its true day."""
+    return min(local_date(moment, tz_name), date.today())
+
+
 async def stage_stock_expense(
     db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID | None, *, item, movement, unit_cost,
     estimated: bool, animal_id: uuid.UUID | None,
@@ -63,7 +72,7 @@ async def stage_stock_expense(
     txn = FinanceTransaction(
         organization_id=org_id, transaction_type="expense",
         category=FINANCE_CATEGORY_FOR_ITEM.get(item.category, "other_expense"),
-        amount=amount, transaction_date=local_date(movement.moved_at, org.timezone),
+        amount=amount, transaction_date=ledger_date(movement.moved_at, org.timezone),
         description=f"{movement.movement_type} of {item.name}"[:255],
         reference_type="animal" if animal_id else "manual", reference_id=animal_id, created_by=user_id,
     )

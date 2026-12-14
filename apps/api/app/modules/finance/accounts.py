@@ -34,9 +34,19 @@ Which cash account? The ledger never recorded how a payment was made, so each ca
 Cash on hand, Bank and M-Pesa/mobile money are separate accounts; transfers between them, loans and the owner's money are
 "Funding & transfers" entries.
 
+Assets you keep for years are INVESTMENTS (see asset_capital.py): their purchase is not an expense. It goes to Fixed assets,
+is depreciated at each month end, and a sale removes the asset and shows its book value beside the proceeds (so the net is the
+gain or loss):
+
+  asset bought (its own record, or a linked expense)  Dr Fixed assets           Cr Cash
+  depreciation, each month end                        Dr Depreciation           Cr Accumulated depreciation
+  asset sold or written off                           Dr Accumulated depreciation + Book value sold   Cr Fixed assets
+                                                      (the cash received is booked as before: Dr Cash  Cr Asset sale proceeds)
+
 Deliberate simplifications (the same ones the management view makes, so the two views agree):
   * expenses are recognised when paid or used, not when invoiced (non-stock purchase-order lines are booked when paid);
-  * livestock acquisitions and equipment purchases are expensed, not capitalised, and there is no depreciation.
+  * livestock acquisitions are expensed (animals bought to fatten and resell are not investments), and an asset whose
+    purchase is not recorded in Finance is not in these books at all (the Fixed assets tab lists them).
 The income statement carries a reconciliation back to the management profit, listing every difference.
 """
 from __future__ import annotations
@@ -49,8 +59,9 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.finance import asset_capital
 from app.modules.finance.models import CashAccountAssignment, FinanceEquityEntry, FinanceStockLink, FinanceTransaction
-from app.modules.finance.stock_posting import local_date, money
+from app.modules.finance.stock_posting import ledger_date, money
 
 ZERO = Decimal("0")
 
@@ -60,6 +71,8 @@ ACCOUNT_CODE = {"cash": CASH, "bank": BANK, "mobile_money": MOBILE_MONEY}       
 # How a payment was made (customer payments, purchase orders, shop-order providers) -> the kind of account.
 METHOD_TO_ACCOUNT = {"cash": "cash", "bank": "bank", "cheque": "bank", "stripe": "bank", "mpesa": "mobile_money", "mobile_money": "mobile_money"}
 AR, INVENTORY, AP, LOANS, CAPITAL, DRAWINGS = "1100", "1200", "2000", "2100", "3000", "3100"
+FIXED_ASSETS, ACC_DEPRECIATION = "1500", "1510"
+DEPRECIATION, BOOK_VALUE_SOLD = "5240", "5245"
 BAD_DEBTS, STOCK_ADJUSTMENTS = "5700", "5800"
 OTHER_REVENUE, OTHER_EXPENSE = "4900", "5900"
 
@@ -80,6 +93,8 @@ def _accounts() -> dict[str, Account]:
         Account(UNCLASSIFIED, "Cash and bank not yet classified", "asset", "debit"),
         Account(AR, "Accounts receivable (customers owe us)", "asset", "debit"),
         Account(INVENTORY, "Inventory (stock on hand)", "asset", "debit"),
+        Account(FIXED_ASSETS, "Fixed assets (at cost)", "asset", "debit"),
+        Account(ACC_DEPRECIATION, "Less: accumulated depreciation", "asset", "credit"),
         Account(AP, "Accounts payable (we owe suppliers)", "liability", "credit"),
         Account(LOANS, "Loans payable", "liability", "credit"),
         Account(CAPITAL, "Owner's capital", "equity", "credit"),
@@ -101,6 +116,7 @@ def _accounts() -> dict[str, Account]:
                ("5180", "Interest expense", "interest_expense"), ("5190", "Taxes and licences", "taxes_licenses"),
                ("5200", "Professional fees", "professional_fees"), ("5210", "Communication", "communication"),
                ("5220", "Packaging", "packaging"), ("5230", "Breeding and AI costs", "breeding_costs"),
+               (DEPRECIATION, "Depreciation", None), (BOOK_VALUE_SOLD, "Book value of assets sold or written off", None),
                (BAD_DEBTS, "Bad debts written off", None), (STOCK_ADJUSTMENTS, "Stock adjustments and unrecorded usage", None),
                (OTHER_EXPENSE, "Other expenses", "other_expense")]
     a += [Account(c, n, "revenue", "credit") for c, n, _ in revenue]
@@ -125,7 +141,9 @@ SPECIAL_BUCKET_LABELS = {
     "stock_purchases": "Stock bought (paid to suppliers)", "opening_balance": "Opening balance",
     "owner_capital": "Owner's capital introduced", "owner_drawings": "Owner's drawings",
     "loan_received": "Loans received", "loan_repayment": "Loan repayments (principal)", "transfer": "Transfers between accounts",
+    "asset_purchases": "Assets bought (investments)", "asset_sale": "Assets sold (investments)",
 }
+INVESTING_BUCKETS = ("asset_purchases", "asset_sale")
 FINANCING_BUCKETS = ("opening_balance", "owner_capital", "owner_drawings", "loan_received", "loan_repayment")
 VOID_SALE_REFERENCE = "feedlot_sale_void"       # a credit sale cancelled by a reversal: revenue is taken back, it is not a bad debt
 
@@ -198,6 +216,9 @@ async def build_journal(db: AsyncSession, org_id: uuid.UUID) -> list[Line]:
         select(FinanceStockLink.finance_transaction_id, FinanceStockLink.stock_movement_id)
         .where(FinanceStockLink.organization_id == org_id))).all()}
     stock_use_ft_ids = set(link_of_movement.values())
+    from app.modules.assets.models import Asset
+    assets_by_id = {a.id: a for a in (await db.execute(select(Asset).where(Asset.organization_id == org_id))).scalars()}
+    asset_links = await asset_capital.effective_links(db, org_id)
 
     # Which kind of account each payment went through (see the module docstring for the order of precedence).
     assignments: dict[uuid.UUID, str] = {}
@@ -240,8 +261,27 @@ async def build_journal(db: AsyncSession, org_id: uuid.UUID) -> list[Line]:
                 j.post(t.transaction_date, memo, "ledger_income", t.id,
                        [(cash, "dr", amount, t.category), (revenue_account(t.category), "cr", amount, None)], assignable=True)
         else:
-            j.post(t.transaction_date, memo, "ledger_expense", t.id,
-                   [(expense_account(t.category), "dr", amount, None), (cash, "cr", amount, t.category)], assignable=True)
+            capital = sum((a for _, a in asset_capital.capital_split(t, asset_links.get(t.id))), ZERO)     # the part that is an investment
+            if capital:
+                legs = [(expense_account(t.category), "dr", amount - capital, None), (FIXED_ASSETS, "dr", capital, None),
+                        (cash, "cr", capital, "asset_purchases"), (cash, "cr", amount - capital, t.category)]
+            else:
+                legs = [(expense_account(t.category), "dr", amount, None), (cash, "cr", amount, t.category)]
+            j.post(t.transaction_date, memo, "ledger_expense", t.id, legs, assignable=True)
+
+    # 1b. Investments: depreciation at each month end, and what a sale or write-off does to the asset.
+    today = date.today()
+    books = asset_capital.build_books([t for t in fts if t.id not in stock_use_ft_ids], asset_links, assets_by_id)
+    for asset_id, book in books.items():
+        a = assets_by_id.get(asset_id)
+        label = f"{a.asset_number} {a.name}" if a is not None else "asset"
+        charges, accumulated = book.schedule(today)
+        for on, charge in charges:
+            j.post(on, f"Depreciation: {label}", "depreciation", asset_id, [(DEPRECIATION, "dr", charge, None), (ACC_DEPRECIATION, "cr", charge, None)])
+        if book.disposed_on is not None:
+            j.post(max(book.disposed_on, book.first_date()), f"Disposal: {label}", "asset_disposal", asset_id,
+                   [(ACC_DEPRECIATION, "dr", accumulated, None), (BOOK_VALUE_SOLD, "dr", book.cost - accumulated, None),
+                    (FIXED_ASSETS, "cr", book.cost, None)])
 
     # 2. Receivables: credit sales (revenue when invoiced), cancelled sales and write-offs. Payments arrive via the ledger above.
     for e in (await db.execute(select(AccountEntry).where(
@@ -284,7 +324,7 @@ async def build_journal(db: AsyncSession, org_id: uuid.UUID) -> list[Line]:
         value = money(abs(qty) * Decimal(str(m.unit_cost)))
         if value == 0:
             continue
-        on = local_date(m.moved_at, tz)
+        on = ledger_date(m.moved_at, tz)
         memo = f"{m.movement_type.replace('_', ' ')} {m.reference or ''}".strip()
         if qty > 0 and m.movement_type == "purchase":
             if m.reference in po_numbers:
@@ -392,7 +432,8 @@ def balance_sheet(lines: list[Line], as_of: date) -> dict:
     earnings = money(sum((totals[c][1] - totals[c][0] for c in totals if ACCOUNTS[c].kind == "revenue"), ZERO)
                      - sum((totals[c][0] - totals[c][1] for c in totals if ACCOUNTS[c].kind == "expense"), ZERO))
     cash_codes = [c for c in CASH_ACCOUNTS if c != UNCLASSIFIED or bal(c) != 0]      # "not yet classified" only shows when it holds something
-    assets = [{"code": c, "name": ACCOUNTS[c].name, "amount": bal(c)} for c in (*cash_codes, AR, INVENTORY)]
+    fixed_codes = [c for c in (FIXED_ASSETS, ACC_DEPRECIATION) if c in totals]        # only once an asset is in the books
+    assets = [{"code": c, "name": ACCOUNTS[c].name, "amount": bal(c)} for c in (*cash_codes, AR, INVENTORY, *fixed_codes)]
     liabilities = [{"code": c, "name": ACCOUNTS[c].name, "amount": bal(c, True)} for c in (AP, LOANS)]
     equity = [{"code": CAPITAL, "name": ACCOUNTS[CAPITAL].name, "amount": bal(CAPITAL, True)},
               {"code": DRAWINGS, "name": ACCOUNTS[DRAWINGS].name, "amount": -bal(DRAWINGS)},
@@ -402,6 +443,7 @@ def balance_sheet(lines: list[Line], as_of: date) -> dict:
     total_equity = sum((r["amount"] for r in equity), ZERO)
     return {"as_of": as_of, "assets": assets, "liabilities": liabilities, "equity": equity,
             "total_cash_and_bank": money(sum((bal(c) for c in CASH_ACCOUNTS), ZERO)),
+            "net_fixed_assets": money(bal(FIXED_ASSETS) + bal(ACC_DEPRECIATION)),
             "total_assets": total_assets, "total_liabilities": total_liabilities, "total_equity": total_equity,
             "total_liabilities_and_equity": total_liabilities + total_equity,
             "balanced": total_assets == total_liabilities + total_equity,
@@ -438,18 +480,24 @@ def cash_flow(lines: list[Line], start: date, end: date) -> dict:
             key = l.bucket or "other"
             net_by_bucket[key] = net_by_bucket.get(key, ZERO) + l.debit - l.credit
 
-    def rows(wanted, financing: bool):
+    def group_of(bucket: str) -> str:
+        return "financing" if bucket in FINANCING_BUCKETS else "investing" if bucket in INVESTING_BUCKETS else "operating"
+
+    def rows(wanted, group: str):
         out = [{"bucket": b, "label": bucket_label(b), "amount": money(abs(v))}
-               for b, v in sorted(net_by_bucket.items()) if (b in FINANCING_BUCKETS) == financing and wanted(v) and v != 0]
+               for b, v in sorted(net_by_bucket.items()) if group_of(b) == group and wanted(v) and v != 0]
         return sorted(out, key=lambda r: -r["amount"])
 
-    cash_in, cash_out = rows(lambda v: v > 0, False), rows(lambda v: v < 0, False)
-    financing_in, financing_out = rows(lambda v: v > 0, True), rows(lambda v: v < 0, True)
+    cash_in, cash_out = rows(lambda v: v > 0, "operating"), rows(lambda v: v < 0, "operating")
+    investing_in, investing_out = rows(lambda v: v > 0, "investing"), rows(lambda v: v < 0, "investing")
+    financing_in, financing_out = rows(lambda v: v > 0, "financing"), rows(lambda v: v < 0, "financing")
     total_in = sum((r["amount"] for r in cash_in), ZERO)
     total_out = sum((r["amount"] for r in cash_out), ZERO)
+    inv_in = sum((r["amount"] for r in investing_in), ZERO)
+    inv_out = sum((r["amount"] for r in investing_out), ZERO)
     fin_in = sum((r["amount"] for r in financing_in), ZERO)
     fin_out = sum((r["amount"] for r in financing_out), ZERO)
-    net_change = total_in - total_out + fin_in - fin_out
+    net_change = total_in - total_out + inv_in - inv_out + fin_in - fin_out
 
     by_account = []
     for code in CASH_ACCOUNTS:
@@ -468,6 +516,7 @@ def cash_flow(lines: list[Line], start: date, end: date) -> dict:
     return {"start_date": start, "end_date": end, "accounts": by_account, "opening_cash": money(opening),
             "cash_in": cash_in, "cash_out": cash_out, "total_cash_in": money(total_in), "total_cash_out": money(total_out),
             "operating_net": money(total_in - total_out),
+            "investing_in": investing_in, "investing_out": investing_out, "investing_net": money(inv_in - inv_out),
             "owner_in": financing_in, "owner_out": financing_out, "owner_net": money(fin_in - fin_out),
             "net_change": money(net_change), "closing_cash": money(opening + net_change)}
 
@@ -500,10 +549,8 @@ def assignable_sources(lines: list[Line]) -> set[uuid.UUID]:
 
 
 async def management_totals(db: AsyncSession, org_id: uuid.UUID, start: date, end: date) -> tuple[Decimal, Decimal]:
-    """Income and expense exactly as the management Summary computes them (every ledger row in the range)."""
-    from sqlalchemy import func
-    T = FinanceTransaction
-    rows = (await db.execute(select(T.transaction_type, func.coalesce(func.sum(T.amount), 0)).where(
-        T.organization_id == org_id, T.transaction_date >= start, T.transaction_date <= end).group_by(T.transaction_type))).all()
-    by = {k: Decimal(str(v)) for k, v in rows}
-    return by.get("income", ZERO), by.get("expense", ZERO)
+    """Income and expense exactly as the management Summary shows them by default (assets treated as investments), so the
+    reconciliation compares like with like."""
+    from app.modules.finance import service
+    summary = await service.get_summary(db, org_id, start, end)
+    return summary.total_income, summary.total_expense

@@ -196,6 +196,9 @@ async def record_purchase(db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UU
     asset = (await db.execute(select(Asset).where(Asset.id == asset_id, Asset.organization_id == org_id).with_for_update())).scalar_one_or_none()
     if not asset:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Asset not found")
+    from app.modules.finance.asset_capital import asset_has_capital_links
+    if await asset_has_capital_links(db, org_id, asset_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This asset's cost is already linked to an expense in Finance - recording the purchase again would count it twice")
     _book_purchase(db, org_id, asset, user_id)
     await db.commit()
     await db.refresh(asset)

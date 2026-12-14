@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.modules.identity.deps import require_permission
 from app.modules.identity.models import User
-from app.modules.finance import accounts, schemas, service, stock_posting
+from app.modules.finance import accounts, asset_capital, schemas, service, stock_posting
 from app.modules.finance.models import CashAccountAssignment, FinanceEquityEntry
 from app.modules.cycles.deps import CycleSel, cycle_filter, ensure_writable
 
@@ -50,8 +50,9 @@ async def summary(
     user: User = Depends(require_permission("finance.read")),
     db: AsyncSession = Depends(get_db),
     cycle: CycleSel | None = Depends(cycle_filter),
+    investments_as_expenses: bool = Query(False, description="Count an asset purchase in full as an expense (the old way)"),
 ):
-    return await service.get_summary(db, user.organization_id, start_date, end_date, cycle)
+    return await service.get_summary(db, user.organization_id, start_date, end_date, cycle, investments_as_expenses)
 
 
 @router.get("/orders/{order_id}/invoice", response_model=schemas.InvoiceOut)
@@ -130,7 +131,9 @@ async def income_statement(
     _range(start_date, end_date)
     lines = await accounts.build_journal(db, user.organization_id)
     income, expense = await accounts.management_totals(db, user.organization_id, start_date, end_date)
-    return accounts.income_statement(lines, start_date, end_date, income, expense)
+    statement = accounts.income_statement(lines, start_date, end_date, income, expense)
+    statement["asset_disposals"] = await asset_capital.disposals(db, lines, start_date, end_date)     # gains and losses on assets sold
+    return statement
 
 
 @router.get("/accounts/balance-sheet")
@@ -241,3 +244,56 @@ async def assign_cash_account(
                                      payment_account=req.payment_account, created_by=user.id))
     await db.commit()
     return {"assigned": len(changed), "already_there": len(ids) - len(changed), "payment_account": req.payment_account}
+
+
+# ------------------------------------------------------------------------------------ fixed assets (investments)
+@router.get("/fixed-assets")
+async def fixed_assets(
+    as_of: date = Query(default_factory=date.today),
+    user: User = Depends(require_permission("finance.read")), db: AsyncSession = Depends(get_db),
+):
+    """The assets in the formal books (cost, accumulated depreciation, net book value) and those with a cost recorded that
+    are NOT in the books yet."""
+    return await asset_capital.register(db, user.organization_id, as_of)
+
+
+@router.get("/fixed-assets/expense-candidates")
+async def asset_expense_candidates(
+    every_category: bool = Query(False, description="Not only Equipment expenses"),
+    user: User = Depends(require_permission("finance.read")), db: AsyncSession = Depends(get_db),
+):
+    """Expenses that may have paid for an asset and still have an amount not linked to one."""
+    return await asset_capital.expense_candidates(db, user.organization_id, every_category)
+
+
+@router.post("/fixed-assets/links")
+async def link_expense_to_asset(
+    req: schemas.AssetLinkRequest,
+    user: User = Depends(require_permission("finance.create")), db: AsyncSession = Depends(get_db),
+):
+    """Say that part of an existing expense (a purchase order, a hand-entered Equipment expense) paid for an asset, so the
+    formal books treat it as an investment. Never edits the ledger; the latest link for the pair wins, and 0 undoes it."""
+    from decimal import Decimal
+    from app.modules.assets.models import Asset
+    from app.modules.finance.models import FinanceAssetLink, FinanceStockLink, FinanceTransaction
+    org = user.organization_id
+    txn = (await db.execute(select(FinanceTransaction).where(FinanceTransaction.id == req.finance_transaction_id,
+                                                             FinanceTransaction.organization_id == org))).scalar_one_or_none()
+    asset = (await db.execute(select(Asset).where(Asset.id == req.asset_id, Asset.organization_id == org))).scalar_one_or_none()
+    if txn is None or asset is None:
+        raise HTTPException(404, "Expense or asset not found")
+    if txn.transaction_type != "expense" or Decimal(str(txn.amount)) <= 0:
+        raise HTTPException(422, "Only an expense can have paid for an asset")
+    if txn.reference_type == "asset":
+        raise HTTPException(409, "That expense is already the asset's own recorded purchase")
+    if (await db.execute(select(FinanceStockLink.id).where(FinanceStockLink.finance_transaction_id == txn.id))).first():
+        raise HTTPException(422, "That expense is stock being used up, not the purchase of an asset")
+    if asset.purchase_recorded_at is not None:
+        raise HTTPException(409, "That asset's cost is already in Finance through its own recorded purchase")
+    others = sum((a for aid, a in (await asset_capital.effective_links(db, org, [txn.id])).get(txn.id, {}).items() if aid != asset.id), Decimal("0"))
+    if others + req.amount > Decimal(str(txn.amount)):
+        raise HTTPException(422, f"Only {Decimal(str(txn.amount)) - others} of that expense is left to link")
+    db.add(FinanceAssetLink(organization_id=org, finance_transaction_id=txn.id, asset_id=asset.id, amount=req.amount, created_by=user.id))
+    await db.commit()
+    return {"finance_transaction_id": txn.id, "asset_id": asset.id, "linked": req.amount,
+            "remaining": Decimal(str(txn.amount)) - others - req.amount}

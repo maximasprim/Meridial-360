@@ -85,7 +85,7 @@ async def _attach_effective_cycle(db: AsyncSession, rows: list[FinanceTransactio
 
 
 async def get_summary(db: AsyncSession, org_id: uuid.UUID, start_date: date, end_date: date,
-                      cycle: CycleSel | None = None) -> schemas.FinanceSummary:
+                      cycle: CycleSel | None = None, investments_as_expenses: bool = False) -> schemas.FinanceSummary:
     """Spec §23/§24 - daily/monthly revenue, expenses, net income, expense breakdown."""
     q = (select(FinanceTransaction.transaction_type, FinanceTransaction.category, func.sum(FinanceTransaction.amount))
          .where(
@@ -105,6 +105,30 @@ async def get_summary(db: AsyncSession, org_id: uuid.UUID, start_date: date, end
         else:
             expense_by_category[category] = Decimal(total)
 
+    # Investments (assets kept for years) are not an expense: buying one takes its cost out of expenses, and its monthly
+    # depreciation and the book value of any asset sold or written off take its place (the asset's sale price stays income).
+    # `investments_as_expenses` brings back the old way of counting a purchase in full the day it is recorded. Assets cannot
+    # be attributed to a production cycle, so a cycle-filtered summary is always the plain ledger.
+    capital_purchases, asset_sale_proceeds = Decimal("0"), income_by_category.get("asset_sale", Decimal("0"))
+    as_expenses = True
+    if cycle is None:
+        from app.modules.finance.asset_capital import capital_in_range, summary_effects
+        capital = await capital_in_range(db, org_id, start_date, end_date)
+        capital_purchases = sum(capital.values(), Decimal("0"))
+        as_expenses = investments_as_expenses
+        if not as_expenses:
+            for category, part in capital.items():
+                left = expense_by_category.get(category, Decimal("0")) - part
+                if left > 0:
+                    expense_by_category[category] = left
+                else:
+                    expense_by_category.pop(category, None)
+            effects = await summary_effects(db, org_id, start_date, end_date)
+            if effects["depreciation"] > 0:
+                expense_by_category["depreciation"] = effects["depreciation"]
+            if effects["book_value_sold"] > 0:
+                expense_by_category["asset_book_value_sold"] = effects["book_value_sold"]
+
     total_income = sum(income_by_category.values(), Decimal("0"))
     total_expense = sum(expense_by_category.values(), Decimal("0"))
     from app.modules.finance.stock_posting import estimated_unreviewed_total
@@ -114,7 +138,8 @@ async def get_summary(db: AsyncSession, org_id: uuid.UUID, start_date: date, end
         start_date=start_date, end_date=end_date,
         total_income=total_income, total_expense=total_expense, net_income=total_income - total_expense,
         income_by_category=income_by_category, expense_by_category=expense_by_category,
-        estimated_expense=estimated,
+        estimated_expense=estimated, capital_purchases=capital_purchases, asset_sale_proceeds=asset_sale_proceeds,
+        investments_as_expenses=as_expenses,
     )
 
 

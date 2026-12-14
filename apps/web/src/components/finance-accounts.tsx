@@ -9,8 +9,8 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { PAYMENT_ACCOUNT_LABELS } from "@/lib/finance-accounts-types";
 import type {
-  AccountInfo, BalanceSheet, CashAccountsSummary, CashFlow, CashFlowRow, EquityEntry, EstimatedCostItem, FinanceBasis,
-  GeneralLedger, IncomeStatement, PaymentAccount, TrialBalance, UnclassifiedPayments,
+  AccountInfo, AssetNotInBooks, BalanceSheet, CashAccountsSummary, CashFlow, CashFlowRow, EquityEntry, EstimatedCostItem, ExpenseCandidate,
+  FinanceBasis, FixedAssetsRegister, GeneralLedger, IncomeStatement, PaymentAccount, TrialBalance, UnclassifiedPayments,
 } from "@/lib/finance-accounts-types";
 
 /** Money from the API is a decimal string. Two decimals, thousands separators. */
@@ -20,7 +20,7 @@ const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mess
 const today = () => new Date().toISOString().slice(0, 10);
 
 export const MANAGEMENT_TABS = ["Summary", "Transactions", "Cash flow", "Profitability", "By activity & farm"] as const;
-export const FORMAL_TABS = ["Trial balance", "Income statement", "Balance sheet", "Cash & bank", "General ledger", "Funding & transfers"] as const;
+export const FORMAL_TABS = ["Trial balance", "Income statement", "Balance sheet", "Cash & bank", "Fixed assets", "General ledger", "Funding & transfers"] as const;
 
 /** Options for "which account did the money move through". The API also accepts none (it is then shown as not yet classified). */
 export const PAYMENT_ACCOUNT_OPTIONS = (Object.keys(PAYMENT_ACCOUNT_LABELS) as PaymentAccount[]).map((k) => ({ value: k, label: PAYMENT_ACCOUNT_LABELS[k] }));
@@ -155,6 +155,13 @@ export function CashFlowView({ start, end, onStart, onEnd }: { start: string; en
               </div>
             </Card>
           )}
+          {(q.data.investing_in.length > 0 || q.data.investing_out.length > 0) && (
+            <Card>
+              <h2 className="mb-1 font-display text-lg text-forest">Investments</h2>
+              <p className="mb-3 text-xs text-muted">Assets you keep for years. Buying one is not an expense; it is spread over its life as depreciation in the Formal accounts.</p>
+              <CashRows rows={[...q.data.investing_in, ...q.data.investing_out.map((r) => ({ ...r, label: `${r.label} (out)` }))]} empty="" />
+            </Card>
+          )}
           {(q.data.owner_in.length > 0 || q.data.owner_out.length > 0) && (
             <Card>
               <h2 className="mb-3 font-display text-lg text-forest">Owner&apos;s money and loans (not income or expense)</h2>
@@ -258,6 +265,32 @@ export function IncomeStatementView({ start, end, onStart, onEnd }: { start: str
               <p className="mt-2 text-xs text-clay">Unexplained difference: {fmt(q.data.reconciliation.unexplained)}. Please report this.</p>
             )}
           </Card>
+          {q.data.asset_disposals && q.data.asset_disposals.items.length > 0 && (
+            <Card className="lg:col-span-2">
+              <h2 className="mb-1 font-display text-lg text-forest">Gains and losses on assets sold or written off</h2>
+              <p className="mb-3 text-xs text-muted">What each asset brought in, against what it was worth on the books (cost less depreciation to the day it left).</p>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-hairline text-left text-xs uppercase tracking-wider text-muted">
+                    <th className={th}>Asset</th><th className={th}>Date</th><th className={clsx(th, "text-right")}>Proceeds</th>
+                    <th className={clsx(th, "text-right")}>Book value</th><th className={clsx(th, "text-right")}>Gain / (loss)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {q.data.asset_disposals.items.map((d) => (
+                    <tr key={d.asset_id} className="border-b border-hairline/60">
+                      <td className="py-2">{d.asset_number} · {d.name}{d.method ? <span className="text-muted"> ({d.method})</span> : null}</td>
+                      <td className="py-2">{d.disposed_on ? formatDate(d.disposed_on) : ""}</td>
+                      <td className={clsx("py-2", money)}>{fmt(d.proceeds)}</td><td className={clsx("py-2", money)}>{fmt(d.book_value)}</td>
+                      <td className={clsx("py-2 font-medium", money, Number(d.gain_loss) < 0 && "text-clay")}>{fmt(d.gain_loss)}</td>
+                    </tr>
+                  ))}
+                  <tr className="font-medium"><td className="py-2" colSpan={4}>Net gain / (loss)</td>
+                    <td className={clsx("py-2", money, Number(q.data.asset_disposals.net_gain_loss) < 0 && "text-clay")}>{fmt(q.data.asset_disposals.net_gain_loss)}</td></tr>
+                </tbody>
+              </table>
+            </Card>
+          )}
         </div>
       )}
     </div>
@@ -363,7 +396,7 @@ const FUNDING_LABELS: Record<string, string> = {
 const accountName = (a: PaymentAccount | null) => (a ? PAYMENT_ACCOUNT_LABELS[a] : "Not classified");
 const REFRESH_AFTER_CASH_CHANGE = [
   "finance-equity", "finance-cash-accounts", "finance-unclassified", "finance-cash-flow", "finance-balance-sheet",
-  "finance-trial-balance", "finance-ledger", "finance-income-statement",
+  "finance-trial-balance", "finance-ledger", "finance-income-statement", "finance-fixed-assets",
 ];
 
 export function FundingView() {
@@ -533,6 +566,164 @@ export function CashAccountsView({ asOf, onAsOf }: { asOf: string; onAsOf: (v: s
         </Card>
       )}
       {waiting.data && waiting.data.total === 0 && <p className="text-sm text-muted">Every payment has an account.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------ fixed assets
+/** Say that part of an existing expense (a purchase order, a hand-entered Equipment expense) paid for this asset. */
+function LinkExpenseModal({ asset, onClose }: { asset: AssetNotInBooks | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [every, setEvery] = useState(false);
+  const [chosen, setChosen] = useState("");
+  const [amount, setAmount] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const list = useQuery<ExpenseCandidate[]>({
+    queryKey: ["finance-asset-candidates", every],
+    queryFn: () => apiFetch<ExpenseCandidate[]>(`/api/v1/finance/fixed-assets/expense-candidates?every_category=${every}`),
+    enabled: !!asset,
+  });
+  const link = useMutation({
+    mutationFn: () => apiFetch("/api/v1/finance/fixed-assets/links", {
+      method: "POST", body: JSON.stringify({ finance_transaction_id: chosen, asset_id: asset?.asset_id, amount }),
+    }),
+    onSuccess: () => {
+      ["finance-fixed-assets", "finance-asset-candidates", "finance-balance-sheet", "finance-income-statement", "finance-trial-balance", "finance-cash-flow", "finance-summary"]
+        .forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      setChosen(""); setAmount(""); setError(null); onClose();
+    },
+    onError: (e) => setError(errMsg(e, "Could not link that expense")),
+  });
+  if (!asset) return null;
+  const pick = (id: string) => {
+    setChosen(id);
+    const c = list.data?.find((x) => x.finance_transaction_id === id);
+    setAmount(c ? String(Math.min(Number(c.remaining), Number(asset.acquisition_cost))) : "");
+  };
+  return (
+    <Modal open={!!asset} onClose={onClose} title={`Link an expense to ${asset.asset_number}`}>
+      <div className="space-y-3 text-sm">
+        {error && <ErrorState message={error} />}
+        <p>
+          <span className="font-medium">{asset.name}</span> cost {fmt(asset.acquisition_cost)}. Choose the expense that paid for it (for example the purchase order).
+          That amount then counts as an investment in the Formal accounts, not an expense. The expense itself is not changed.
+        </p>
+        <Select id="le-expense" label="Expense" value={chosen} onChange={(e) => pick(e.target.value)}>
+          <option value="">Choose…</option>
+          {(list.data ?? []).map((c) => (
+            <option key={c.finance_transaction_id} value={c.finance_transaction_id}>
+              {formatDate(c.transaction_date)} · {c.description ?? c.category} · {fmt(c.remaining)} left
+            </option>
+          ))}
+        </Select>
+        {list.data && list.data.length === 0 && <p className="text-muted">No expenses are waiting to be linked{every ? "" : " under Equipment"}.</p>}
+        <label className="flex items-center gap-2 text-xs text-muted">
+          <input type="checkbox" checked={every} onChange={(e) => { setEvery(e.target.checked); setChosen(""); }} /> Show expenses in every category
+        </label>
+        <Input id="le-amount" label="Amount that paid for this asset (KES)" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Button disabled={!chosen || !amount || link.isPending} className="w-full" onClick={() => link.mutate()}>{link.isPending ? "Saving…" : "Link expense"}</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Assets kept for years: cost, depreciation, what they are worth on the books, and the ones not in the books yet. */
+export function FixedAssetsView({ asOf, onAsOf }: { asOf: string; onAsOf: (v: string) => void }) {
+  const qc = useQueryClient();
+  const [linking, setLinking] = useState<AssetNotInBooks | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const q = useQuery<FixedAssetsRegister>({
+    queryKey: ["finance-fixed-assets", asOf],
+    queryFn: () => apiFetch<FixedAssetsRegister>(`/api/v1/finance/fixed-assets?as_of=${asOf}`),
+    enabled: !!asOf,
+  });
+  const record = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/v1/assets/${id}/record-purchase`, { method: "POST" }),
+    onSuccess: () => {
+      setError(null);
+      ["finance-fixed-assets", "finance-balance-sheet", "finance-income-statement", "finance-trial-balance", "finance-cash-flow", "finance-summary", "finance-transactions"]
+        .forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    },
+    onError: (e) => setError(errMsg(e, "Could not record the purchase")),
+  });
+  const d = q.data;
+  return (
+    <div className="space-y-4">
+      <Input id="fa-asof" label="As at" type="date" value={asOf} onChange={(e) => onAsOf(e.target.value)} />
+      <p className="max-w-3xl text-sm text-muted">
+        Assets you keep for years are <em>investments</em>: buying one is not an expense. Its cost is spread over its useful life as depreciation, booked at each
+        month end, and when it is sold the books show a gain or a loss. Land and anything with no useful life is never depreciated.
+      </p>
+      {q.error && <ErrorState message={errMsg(q.error, "Failed to load fixed assets")} />}
+      {d && (
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <StatCard label="Cost (KES)" value={fmt(d.total_cost)} />
+            <StatCard label="Accumulated depreciation (KES)" value={fmt(d.total_accumulated_depreciation)} />
+            <StatCard label="Net book value (KES)" value={fmt(d.total_net_book_value)} />
+          </div>
+          <Card>
+            {d.assets.length === 0 ? (
+              <EmptyState title="No assets in the books yet" body="An asset is in the books once its purchase is recorded in Finance, or an expense is linked to it." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-hairline text-left text-xs uppercase tracking-wider text-muted">
+                      <th className={th}>Asset</th><th className={th}>Acquired</th><th className={clsx(th, "text-right")}>Cost</th>
+                      <th className={clsx(th, "text-right")}>Depreciation</th><th className={clsx(th, "text-right")}>Net book value</th><th className={th}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.assets.map((a) => (
+                      <tr key={a.asset_id} className="border-b border-hairline/60">
+                        <td className="py-2">{a.asset_number} · {a.name}{!a.depreciated && <span className="text-xs text-muted"> (not depreciated)</span>}</td>
+                        <td className="py-2">{formatDate(a.acquisition_date)}</td>
+                        <td className={clsx("py-2", money)}>{fmt(a.cost)}</td><td className={clsx("py-2", money)}>{fmt(a.accumulated_depreciation)}</td>
+                        <td className={clsx("py-2 font-medium", money)}>{fmt(a.net_book_value)}</td>
+                        <td className="py-2 text-muted">{a.status === "disposed" ? `Disposed${a.disposed_on ? ` ${formatDate(a.disposed_on)}` : ""}` : a.status.replace(/_/g, " ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-muted">Depreciation is booked at each month end, so the Assets page (which counts to today) can be a few days ahead of these figures.</p>
+          </Card>
+          {d.not_in_books.length > 0 && (
+            <Card>
+              <h2 className="mb-1 font-display text-lg text-forest">{d.not_in_books.length} asset{d.not_in_books.length === 1 ? "" : "s"} not in the books</h2>
+              <p className="mb-3 text-xs text-muted">
+                These have a cost but no purchase recorded in Finance, so they are missing here. If the cost was <em>not</em> yet entered anywhere, record the purchase.
+                If it was already entered as an expense (for example through a purchase order), link that expense instead, so it is not counted twice.
+              </p>
+              {error && <ErrorState message={error} />}
+              <table className="w-full text-sm">
+                <tbody>
+                  {d.not_in_books.map((a) => (
+                    <tr key={a.asset_id} className="border-b border-hairline/60">
+                      <td className="py-2">
+                        {a.asset_number} · {a.name}
+                        {a.status === "disposed" && a.disposal_proceeds && (
+                          <span className="block text-xs text-clay">Sold for {fmt(a.disposal_proceeds)}, which counts fully as income because its cost was never in the books.</span>
+                        )}
+                      </td>
+                      <td className={clsx("py-2", money)}>{fmt(a.acquisition_cost)}</td>
+                      <td className="py-2 text-right">
+                        <Can permission="assets.manage">
+                          <Button variant="ghost" disabled={record.isPending} onClick={() => record.mutate(a.asset_id)}>Record purchase</Button>
+                        </Can>{" "}
+                        <Can permission="finance.create"><Button variant="ghost" onClick={() => setLinking(a)}>Link an expense</Button></Can>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </>
+      )}
+      <LinkExpenseModal asset={linking} onClose={() => setLinking(null)} />
     </div>
   );
 }

@@ -145,3 +145,18 @@ class CashAccountAssignment(Base, UUIDPKMixin):
     payment_account: Mapped[str] = mapped_column(String(16))
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class FinanceAssetLink(Base, UUIDPKMixin):
+    """"KES `amount` of this ledger expense paid for this asset" - so the formal books treat that part as an investment (a
+    fixed asset that depreciates) and not as an expense. For expenses that did not come from the asset's own "record
+    purchase" (a purchase order, a hand-entered Equipment expense). Append-only; the LATEST row for an expense and asset
+    wins, and amount 0 undoes the link."""
+    __tablename__ = "finance_asset_links"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    finance_transaction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("finance_transactions.id"), index=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), index=True)
+    amount: Mapped[float] = mapped_column(Numeric(12, 2))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

@@ -64,6 +64,13 @@ class FinanceSummary(BaseModel):
     income_by_category: dict[str, Decimal]
     expense_by_category: dict[str, Decimal]
     estimated_expense: Decimal = Decimal("0")   # part of total_expense that still rests on an unconfirmed cost estimate
+    # Investments (assets kept for years). By default a purchase is NOT an expense: depreciation and the book value of assets
+    # sold appear in expense_by_category instead ("depreciation", "asset_book_value_sold"). capital_purchases is what was spent
+    # on them in the period and asset_sale_proceeds what they were sold for, both for information. investments_as_expenses is
+    # true when the old way was asked for (a purchase counted in full) or the summary is filtered by cycle.
+    capital_purchases: Decimal = Decimal("0")
+    asset_sale_proceeds: Decimal = Decimal("0")
+    investments_as_expenses: bool = False
 
 
 class InvoiceOut(BaseModel):
@@ -122,6 +129,13 @@ class AssignCashRequest(BaseModel):
     classified), or to correct one that was derived wrongly."""
     source_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
     payment_account: str = Field(pattern=PAYMENT_ACCOUNT_PATTERN)
+
+
+class AssetLinkRequest(BaseModel):
+    """Say that `amount` of an expense paid for an asset (an investment, not an expense). Give 0 to undo a link."""
+    finance_transaction_id: uuid.UUID
+    asset_id: uuid.UUID
+    amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
 
 
 class CostReviewRequest(BaseModel):

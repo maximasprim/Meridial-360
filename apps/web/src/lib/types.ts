@@ -388,6 +388,12 @@ export interface FinanceSummary {
   expense_by_category: Record<string, string>;
   /** Part of total_expense that still rests on an unconfirmed stock-cost estimate. */
   estimated_expense?: string;
+  /** Assets kept for years. By default a purchase is not an expense: expense_by_category carries "depreciation" and
+   *  "asset_book_value_sold" instead. capital_purchases / asset_sale_proceeds are for information. investments_as_expenses is true
+   *  when the old way (a purchase counted in full) was asked for, or the summary is filtered by production cycle. */
+  capital_purchases?: string;
+  asset_sale_proceeds?: string;
+  investments_as_expenses?: boolean;
 }
 
 export interface AnimalProfitabilityDetail {

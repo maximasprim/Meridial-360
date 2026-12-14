@@ -12,7 +12,7 @@ import { useCycle } from "@/lib/cycle-context";
 import { formatDate } from "@/lib/format";
 import type { EstimatedCostItem, EstimatedCosts, FinanceBasis } from "@/lib/finance-accounts-types";
 import {
-  BalanceSheetView, BasisToggle, CashAccountsView, CashFlowView, FORMAL_TABS, FundingView, GeneralLedgerView, IncomeStatementView,
+  BalanceSheetView, BasisToggle, CashAccountsView, CashFlowView, FORMAL_TABS, FixedAssetsView, FundingView, GeneralLedgerView, IncomeStatementView,
   MANAGEMENT_TABS, PAYMENT_ACCOUNT_OPTIONS, ReviewCostModal, TrialBalanceView, readStoredBasis, storeBasis,
 } from "@/components/finance-accounts";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, categoriesFor, categoryLabel } from "@/lib/finance-categories";
@@ -49,6 +49,7 @@ export default function FinancePage() {
   const [startDate, setStartDate] = useState(firstOfMonth());
   const [endDate, setEndDate] = useState(today());
   const [reviewing, setReviewing] = useState<EstimatedCostItem | null>(null);
+  const [investmentsAsExpenses, setInvestmentsAsExpenses] = useState(false);
 
   // Remember which view the person last used (management stays the default).
   useEffect(() => {
@@ -66,8 +67,8 @@ export default function FinancePage() {
   const queryClient = useQueryClient();
 
   const summaryQuery = useQuery<FinanceSummary>({
-    queryKey: ["finance-summary", startDate, endDate],
-    queryFn: () => apiFetch<FinanceSummary>(`/api/v1/finance/summary?start_date=${startDate}&end_date=${endDate}`),
+    queryKey: ["finance-summary", startDate, endDate, investmentsAsExpenses],
+    queryFn: () => apiFetch<FinanceSummary>(`/api/v1/finance/summary?start_date=${startDate}&end_date=${endDate}${investmentsAsExpenses ? "&investments_as_expenses=true" : ""}`),
     enabled: tab === "Summary",
   });
   const transactionsQuery = useQuery<FinanceTransaction[]>({
@@ -150,6 +151,7 @@ export default function FinancePage() {
       )}
       {basis === "formal" && tab === "Balance sheet" && <BalanceSheetView asOf={endDate} onAsOf={setEndDate} />}
       {basis === "formal" && tab === "Cash & bank" && <CashAccountsView asOf={endDate} onAsOf={setEndDate} />}
+      {basis === "formal" && tab === "Fixed assets" && <FixedAssetsView asOf={endDate} onAsOf={setEndDate} />}
       {basis === "formal" && tab === "General ledger" && (
         <GeneralLedgerView start={startDate} end={endDate} onStart={setStartDate} onEnd={setEndDate} />
       )}
@@ -172,6 +174,26 @@ export default function FinancePage() {
                   KES {Number(summaryQuery.data.estimated_expense).toLocaleString()} of these expenses is stock used at an <em>estimated</em> cost.{" "}
                   <button type="button" className="font-medium text-forest underline" onClick={() => setTab("Transactions")}>Review estimated costs</button>
                 </p>
+              )}
+              {(Number(summaryQuery.data.capital_purchases ?? 0) > 0 || Number(summaryQuery.data.asset_sale_proceeds ?? 0) > 0
+                || summaryQuery.data.expense_by_category["depreciation"] !== undefined) && (
+                <div className="mb-3 rounded-md border border-hairline bg-white/60 px-3 py-2 text-sm text-ink">
+                  {summaryQuery.data.investments_as_expenses ? (
+                    <p>
+                      Asset purchases are counted in full as expenses (KES {Number(summaryQuery.data.capital_purchases ?? 0).toLocaleString()} in this range), and there is no depreciation.
+                    </p>
+                  ) : (
+                    <p>
+                      Assets are treated as <strong>investments</strong>: the KES {Number(summaryQuery.data.capital_purchases ?? 0).toLocaleString()} spent on assets in this range is not
+                      an expense. Their depreciation is (KES {Number(summaryQuery.data.expense_by_category["depreciation"] ?? 0).toLocaleString()}). Selling an asset counts the price as
+                      income and its book value as a cost, so only the gain or loss affects profit.
+                    </p>
+                  )}
+                  <label className="mt-2 flex items-center gap-2 text-xs text-muted">
+                    <input type="checkbox" checked={investmentsAsExpenses} onChange={(e) => setInvestmentsAsExpenses(e.target.checked)} />
+                    Count asset purchases as expenses instead (the old way)
+                  </label>
+                </div>
               )}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <StatCard label="Income" value={`KES ${Number(summaryQuery.data.total_income).toLocaleString()}`} />
