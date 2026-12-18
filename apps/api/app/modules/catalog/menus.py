@@ -12,6 +12,7 @@ from __future__ import annotations
 MENUS: tuple[tuple[str, str, str], ...] = (
     ("/admin/dashboard", "Dashboard", "Overview"),
     ("/admin/reports", "Reports", "Overview"),
+    ("/admin/advisor", "Advisor", "Overview"),
     ("/admin/livestock", "Livestock", "Farm operations"),
     ("/admin/cycles", "Production Cycles", "Farm operations"),
     ("/admin/feedlot", "Feedlot", "Farm operations"),

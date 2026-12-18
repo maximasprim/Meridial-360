@@ -11,6 +11,20 @@ class Settings(BaseSettings):
     ENV: str = "development"
     DEBUG: bool = True
 
+    # ---- Advisor (AI assistant). Everything is OFF until configured: with AI_PROVIDER left as "disabled" nothing is ever sent
+    # to an AI provider. Rule-based insights and the ration optimiser work without it. An organisation must ALSO switch the
+    # assistant on for itself (Advisor -> Settings) before any of its data is sent.
+    AI_PROVIDER: str = "gemini"            # disabled | gemini
+    GEMINI_API_KEY: str = ""
+    AI_MODEL: str = "gemini-3.7-flash"       # confirm the current model name in Google AI Studio; it can change
+    AI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
+    AI_TIMEOUT_SECONDS: float = 45.0
+    AI_TEMPERATURE: float = 0.2
+    AI_MAX_OUTPUT_TOKENS: int = 2048
+    AI_MAX_TOOL_STEPS: int = 6               # how many times the assistant may look something up before it must answer
+    AI_DAILY_REQUEST_CAP: int = 200          # per organisation
+    AI_MONTHLY_TOKEN_CAP: int = 2_000_000    # per organisation
+
     DATABASE_URL: str = "postgresql+psycopg://farm:farm@localhost:5432/farmdb"
     REDIS_URL: str = "redis://localhost:6379/0"
 

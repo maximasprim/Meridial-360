@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect } from "react";
 import { clsx } from "clsx";
-import { LayoutDashboard, BarChart3, Beef, Sprout, LogOut, MapPin, Users, Wheat, ShoppingCart, Tag, Package, Wallet, Truck, UserCog, Wrench, Search, Settings, UsersRound, CalendarClock, Bell, Newspaper, CreditCard, ExternalLink, Inbox, History, Bird, Scale, Receipt, Fuel, GraduationCap, Star, Layers, TrendingUp } from "lucide-react";
+import { LayoutDashboard, BarChart3, Beef, Sprout, LogOut, MapPin, Users, Wheat, ShoppingCart, Tag, Package, Wallet, Truck, UserCog, Sparkles, Wrench, Search, Settings, UsersRound, CalendarClock, Bell, Newspaper, CreditCard, ExternalLink, Inbox, History, Bird, Scale, Receipt, Fuel, GraduationCap, Star, Layers, TrendingUp } from "lucide-react";
 import { useRequireAuth, useLogout, isCustomerOnly } from "@/lib/use-auth";
 import { canAccessPath, firstAccessiblePath } from "@/lib/permissions";
 import { hrNavTarget, isHrPath } from "@/lib/hr-nav";
@@ -20,6 +20,7 @@ import { isWorkspaceSession } from "@/lib/impersonation";
 const NAV = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { href: "/admin/advisor", label: "Advisor", icon: Sparkles },
   { href: "/admin/livestock", label: "Livestock", icon: Beef },
   { href: "/admin/cycles", label: "Production Cycles", icon: Layers },
   { href: "/admin/feedlot", label: "Feedlot", icon: Scale },

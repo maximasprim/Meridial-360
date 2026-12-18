@@ -34,6 +34,7 @@ from app.modules.assets.router import router as assets_router
 from app.modules.commerce.router import listings_router, reservations_router, orders_router, media_router
 from app.modules.payments.router import router as payments_router, webhooks_router as payments_webhooks_router
 from app.modules.finance.router import router as finance_router
+from app.modules.advisor.router import router as advisor_router
 from app.modules.finance.handlers import register_finance_event_handlers
 from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.handlers import register_notification_event_handlers
@@ -207,6 +208,7 @@ app.include_router(orders_router)
 app.include_router(payments_router)
 app.include_router(payments_webhooks_router)
 app.include_router(finance_router)
+app.include_router(advisor_router)
 app.include_router(notifications_router)
 app.include_router(reporting_router)
 app.include_router(cms_router)

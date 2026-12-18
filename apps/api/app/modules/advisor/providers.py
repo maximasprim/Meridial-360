@@ -1,0 +1,260 @@
+"""AI providers behind one small interface, so the model vendor is a setting and not something wired through the code.
+
+  * DisabledProvider  the default: refuses every call, so nothing can reach an AI service by accident.
+  * GeminiProvider    Google's Gemini Developer API (generateContent over REST, with function calling).
+  * MockProvider      scripted answers, for tests.
+
+The conversation is kept in a neutral shape (see `Turn`) and translated to the provider's own format at the last moment.
+For Gemini that matters in one way: a model turn that made tool calls must be sent back EXACTLY as it was received
+(its "thought signatures" ride on those parts), so the raw turn is kept next to the neutral fields and replayed verbatim.
+
+Security: the API key is sent in a header, never in the URL, and is never logged; error messages carry the HTTP status and a
+short reason, not the response body.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import httpx
+
+from app.core.config import get_settings
+
+logger = logging.getLogger("advisor.ai")
+
+
+class AIError(Exception):
+    """The AI provider could not answer. `user_message` is safe to show; `retryable` says whether trying again may help."""
+
+    def __init__(self, user_message: str, *, status: int | None = None, retryable: bool = False):
+        super().__init__(user_message)
+        self.user_message = user_message
+        self.status = status
+        self.retryable = retryable
+
+
+@dataclass
+class ToolDecl:
+    """A tool the model may ask for: a name, what it does, and its arguments as a JSON-schema object."""
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass
+class ToolCall:
+    name: str
+    args: dict[str, Any]
+    id: str | None = None
+
+
+@dataclass
+class Turn:
+    """One step of the conversation, in a provider-neutral shape.
+
+    role "user":  `text`.
+    role "model": `text` and/or `tool_calls`; `raw` is the provider's own turn, replayed as-is when present.
+    role "tool":  the result of one tool call (`name`, `result`)."""
+    role: str
+    text: str | None = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    name: str | None = None
+    result: Any = None
+    raw: dict | None = None
+
+
+@dataclass
+class ProviderResult:
+    text: str | None
+    tool_calls: list[ToolCall]
+    raw: dict | None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    finish_reason: str | None = None
+
+
+class AIProvider(Protocol):
+    name: str
+    model: str
+
+    async def generate(self, system: str, history: list[Turn], tools: list[ToolDecl] | None = None,
+                       response_schema: dict | None = None, max_output_tokens: int | None = None,
+                       temperature: float | None = None) -> ProviderResult: ...
+
+
+# --------------------------------------------------------------------------------------------------- disabled
+class DisabledProvider:
+    name = "disabled"
+    model = ""
+
+    async def generate(self, *a, **k) -> ProviderResult:
+        raise AIError("The AI assistant is not configured on this server.")
+
+
+# ----------------------------------------------------------------------------------------------------- gemini
+class GeminiProvider:
+    name = "gemini"
+
+    def __init__(self, api_key: str, model: str, base_url: str, timeout: float = 45.0, transport: httpx.AsyncBaseTransport | None = None,
+                 retries: int = 2, backoff: float = 1.0):
+        self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
+        self.timeout, self.transport, self.retries, self.backoff = timeout, transport, retries, backoff
+
+    # -- request -----------------------------------------------------------------------------------------
+    @staticmethod
+    def _contents(history: list[Turn]) -> list[dict]:
+        out: list[dict] = []
+        for t in history:
+            if t.role == "user":
+                out.append({"role": "user", "parts": [{"text": t.text or ""}]})
+            elif t.role == "model":
+                if t.raw is not None:
+                    out.append(t.raw)                                    # replayed exactly as received (thought signatures)
+                else:
+                    parts = ([{"text": t.text}] if t.text else []) + [{"functionCall": {"name": c.name, "args": c.args}} for c in t.tool_calls]
+                    out.append({"role": "model", "parts": parts})
+            elif t.role == "tool":
+                part = {"functionResponse": {"name": t.name, "response": {"result": t.result}}}
+                if out and out[-1].get("role") == "user" and out[-1].get("_tool_results"):
+                    out[-1]["parts"].append(part)                         # parallel calls: all results in one turn
+                else:
+                    out.append({"role": "user", "parts": [part], "_tool_results": True})
+        for c in out:
+            c.pop("_tool_results", None)
+        return out
+
+    def build_request(self, system: str, history: list[Turn], tools: list[ToolDecl] | None, response_schema: dict | None,
+                      max_output_tokens: int | None, temperature: float | None) -> dict:
+        config: dict[str, Any] = {}
+        if temperature is not None:
+            config["temperature"] = temperature
+        if max_output_tokens:
+            config["maxOutputTokens"] = max_output_tokens
+        if response_schema:
+            config["responseMimeType"] = "application/json"
+            config["responseJsonSchema"] = response_schema
+        body: dict[str, Any] = {"contents": self._contents(history), "systemInstruction": {"parts": [{"text": system}]}}
+        if config:
+            body["generationConfig"] = config
+        if tools:
+            body["tools"] = [{"functionDeclarations": [{"name": t.name, "description": t.description, "parameters": t.parameters} for t in tools]}]
+            body["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
+        return body
+
+    # -- response ----------------------------------------------------------------------------------------
+    @staticmethod
+    def parse_response(data: dict) -> ProviderResult:
+        usage = data.get("usageMetadata") or {}
+        tokens_in = int(usage.get("promptTokenCount") or 0)
+        tokens_out = int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0)
+        candidates = data.get("candidates") or []
+        if not candidates:
+            reason = (data.get("promptFeedback") or {}).get("blockReason")
+            raise AIError("The AI provider declined to answer that request." + (f" ({reason})" if reason else ""))
+        cand = candidates[0]
+        content = cand.get("content") or {}
+        parts = content.get("parts") or []
+        text = "".join(p.get("text", "") for p in parts if "text" in p and not p.get("thought")) or None
+        calls = [ToolCall(name=p["functionCall"]["name"], args=dict(p["functionCall"].get("args") or {}), id=p["functionCall"].get("id"))
+                 for p in parts if "functionCall" in p]
+        finish = cand.get("finishReason")
+        if not text and not calls:
+            raise AIError("The AI provider returned an empty answer" + (f" ({finish})." if finish else "."), retryable=True)
+        raw = {"role": "model", "parts": parts} if calls else None        # only tool-calling turns need replaying verbatim
+        return ProviderResult(text=text, tool_calls=calls, raw=raw, tokens_in=tokens_in, tokens_out=tokens_out, finish_reason=finish)
+
+    # -- call --------------------------------------------------------------------------------------------
+    async def generate(self, system: str, history: list[Turn], tools: list[ToolDecl] | None = None,
+                       response_schema: dict | None = None, max_output_tokens: int | None = None,
+                       temperature: float | None = None) -> ProviderResult:
+        if not self.api_key:
+            raise AIError("The AI assistant has no API key configured on this server.")
+        url = f"{self.base_url}/models/{self.model}:generateContent"
+        body = self.build_request(system, history, tools, response_schema, max_output_tokens, temperature)
+        headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+        last: AIError | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+                    resp = await client.post(url, json=body, headers=headers)
+            except httpx.TimeoutException:
+                last = AIError("The AI provider took too long to answer.", retryable=True)
+            except httpx.HTTPError as exc:
+                last = AIError(f"Could not reach the AI provider ({type(exc).__name__}).", retryable=True)
+            else:
+                if resp.status_code == 200:
+                    try:
+                        return self.parse_response(resp.json())
+                    except AIError as exc:
+                        if not exc.retryable or attempt == self.retries:
+                            raise
+                        last = exc
+                else:
+                    last = self._http_error(resp.status_code)
+                    if not last.retryable:
+                        raise last
+            if attempt < self.retries:
+                await asyncio.sleep(self.backoff * (2 ** attempt))
+        assert last is not None
+        logger.warning("AI call failed after retries: %s", last.user_message)
+        raise last
+
+    @staticmethod
+    def _http_error(status: int) -> AIError:
+        if status in (401, 403):
+            return AIError("The AI provider rejected the API key (or the key may not be allowed to use this model).", status=status)
+        if status == 404:
+            return AIError("The AI model was not found. Check the model name in the server settings.", status=status)
+        if status == 400:
+            return AIError("The AI provider could not understand the request.", status=status)
+        if status == 429:
+            return AIError("The AI provider is busy or the usage limit was reached. Try again shortly.", status=status, retryable=True)
+        return AIError(f"The AI provider had a problem (HTTP {status}).", status=status, retryable=status >= 500)
+
+
+# ------------------------------------------------------------------------------------------------------- mock
+class MockProvider:
+    """Scripted provider for tests: pass a list of ProviderResult (or exceptions) returned in order, or a callable."""
+    name = "mock"
+    model = "mock-model"
+
+    def __init__(self, script):
+        self.script = script
+        self.calls: list[dict] = []
+
+    async def generate(self, system: str, history: list[Turn], tools=None, response_schema=None, max_output_tokens=None, temperature=None) -> ProviderResult:
+        self.calls.append({"system": system, "history": list(history), "tools": [t.name for t in tools] if tools else None,
+                           "response_schema": response_schema})
+        step = self.script(self.calls[-1]) if callable(self.script) else self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+# ----------------------------------------------------------------------------------------------------- factory
+_override: AIProvider | None = None
+
+
+def set_provider_for_tests(provider: AIProvider | None) -> None:
+    global _override
+    _override = provider
+
+
+def get_provider() -> AIProvider:
+    if _override is not None:
+        return _override
+    s = get_settings()
+    if s.AI_PROVIDER == "gemini":
+        return GeminiProvider(s.GEMINI_API_KEY, s.AI_MODEL, s.AI_BASE_URL, s.AI_TIMEOUT_SECONDS)
+    return DisabledProvider()
+
+
+def provider_configured() -> bool:
+    p = get_provider()
+    if p.name == "disabled":
+        return False
+    if p.name == "gemini":
+        return bool(get_settings().GEMINI_API_KEY)
+    return True

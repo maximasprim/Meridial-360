@@ -17,7 +17,7 @@ const SECTION_LABELS: Record<string, string> = {
   "/admin/billing": "Billing", "/admin/farms": "Farms", "/admin/employees": "Employees", "/admin/assets": "Assets",
   "/admin/fuel": "Fuel", "/admin/customers": "Customers", "/admin/training": "Training", "/admin/orders": "Orders",
   "/admin/inquiries": "Inquiries", "/admin/cms": "Site Content", "/admin/reviews": "Reviews", "/admin/audit": "Audit log",
-  "/admin/users": "Team", "/admin/search": "Search", "/admin/settings": "Settings", "/admin/reports": "Reports",
+  "/admin/users": "Team", "/admin/search": "Search", "/admin/settings": "Settings", "/admin/reports": "Reports", "/admin/advisor": "Advisor",
   "/admin/notifications": "Notifications",
 };
 

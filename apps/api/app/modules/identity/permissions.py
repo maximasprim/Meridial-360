@@ -42,6 +42,9 @@ PERMISSIONS: list[tuple[str, str]] = [
     ("payroll.manage", "Run payroll, view payslips and set the statutory rates"),
     ("leave.manage", "Record, approve and reject leave; set leave types, balances and public holidays"),
     ("attendance.manage", "Record and view staff attendance"),
+    ("advisor.view", "See the Advisor: insights, suggestions and ration results"),
+    ("advisor.run", "Run the AI assistant and the ration optimiser (uses the organisation's AI allowance)"),
+    ("advisor.manage", "Manage the feed library and ration profiles, approve profiles, and switch the AI assistant on or off"),
     ("search.use", "Use global search across livestock, customers, orders, invoices, suppliers, and inventory"),
     ("feedlot.read", "View feedlot batches, performance, costing and profitability"),
     ("feedlot.weigh", "Record weigh days (bulk weights)"),
@@ -177,3 +180,14 @@ for _role_name, _grants in DEFAULT_ROLE_GRANTS.items():
         if ("feedlot.weigh" in _grants or "livestock.weigh" in _grants) and _role_name != "Field Recorder" \
                 and "weighform.multi" not in _grants:
             _grants.append("weighform.multi")
+
+# Advisor (migration 0069). An explicit list, not a rule derived from other permissions, so no role gets it by accident (the
+# Field Recorder, Farm Worker and Customer roles are deliberately narrow). The Farm Owner already holds every code.
+ADVISOR_VIEW_ROLES = ("Farm Manager", "Livestock Manager", "Crop Manager", "Veterinarian", "Accountant", "Inventory Manager")
+ADVISOR_RUN_ROLES = ("Farm Manager", "Livestock Manager")
+for _role_name in ADVISOR_VIEW_ROLES:
+    if _role_name in DEFAULT_ROLE_GRANTS and "advisor.view" not in DEFAULT_ROLE_GRANTS[_role_name]:
+        DEFAULT_ROLE_GRANTS[_role_name].append("advisor.view")
+for _role_name in ADVISOR_RUN_ROLES:
+    if _role_name in DEFAULT_ROLE_GRANTS and "advisor.run" not in DEFAULT_ROLE_GRANTS[_role_name]:
+        DEFAULT_ROLE_GRANTS[_role_name].append("advisor.run")

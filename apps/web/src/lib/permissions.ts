@@ -34,6 +34,7 @@ export const SECTION_PERMISSIONS: SectionPermission[] = [
   { prefix: "/admin/inventory", permission: "inventory.read" },
   { prefix: "/admin/procurement", permission: "procurement.manage" },
   { prefix: "/admin/finance", permission: "finance.read" },
+  { prefix: "/admin/advisor", permission: "advisor.view" },
   { prefix: "/admin/receivables", permission: "finance.read" },
   { prefix: "/admin/billing", permission: "users.manage" },
   { prefix: "/admin/farms", permission: "farm.manage" },
