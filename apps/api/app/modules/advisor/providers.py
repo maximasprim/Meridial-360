@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -28,11 +30,14 @@ logger = logging.getLogger("advisor.ai")
 class AIError(Exception):
     """The AI provider could not answer. `user_message` is safe to show; `retryable` says whether trying again may help."""
 
-    def __init__(self, user_message: str, *, status: int | None = None, retryable: bool = False):
+    def __init__(self, user_message: str, *, status: int | None = None, retryable: bool = False, fallback_ok: bool = False):
         super().__init__(user_message)
         self.user_message = user_message
         self.status = status
         self.retryable = retryable
+        # True only for "the service itself is struggling" (timeout, network, 429, 5xx): the one case where trying a
+        # different model is sensible. Never true for a bad key, a bad request, or a blocked answer - another model won't fix those.
+        self.fallback_ok = fallback_ok
 
 
 @dataclass
@@ -98,9 +103,17 @@ class GeminiProvider:
     name = "gemini"
 
     def __init__(self, api_key: str, model: str, base_url: str, timeout: float = 45.0, transport: httpx.AsyncBaseTransport | None = None,
-                 retries: int = 2, backoff: float = 1.0):
+                 retries: int = 2, backoff: float = 1.0, *, fallback_model: str = "", total_timeout: float | None = None):
         self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
         self.timeout, self.transport, self.retries, self.backoff = timeout, transport, retries, backoff
+        # Optional second model, tried once when the main one is overloaded/unreachable. Off unless a name is given.
+        self.fallback_model = (fallback_model or "").strip()
+        # Upper bound (seconds) on the WHOLE call - every attempt, every wait, and the fallback. None = no overall limit.
+        self.total_timeout = total_timeout
+        # The model currently in use by this instance. After a fallback it stays on the fallback for the rest of this
+        # instance's life (one advisor request), because a tool-calling conversation carries model-specific "thought
+        # signatures" that must go back to the same model that produced them.
+        self._active_model = model
 
     # -- request -----------------------------------------------------------------------------------------
     @staticmethod
@@ -171,34 +184,66 @@ class GeminiProvider:
                        temperature: float | None = None) -> ProviderResult:
         if not self.api_key:
             raise AIError("The AI assistant has no API key configured on this server.")
-        url = f"{self.base_url}/models/{self.model}:generateContent"
         body = self.build_request(system, history, tools, response_schema, max_output_tokens, temperature)
         headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
-        last: AIError | None = None
-        for attempt in range(self.retries + 1):
+        deadline = (time.monotonic() + self.total_timeout) if self.total_timeout else None
+        try:
+            return await self._call_model(self._active_model, body, headers, self.retries, deadline)
+        except AIError as primary_err:
+            fb = self.fallback_model
+            # Fall back only if: one is configured and is a different model, the failure was the service struggling (not a
+            # bad key/request), there is time left, and the conversation has no replayed model turns (their thought
+            # signatures belong to the model that wrote them and another model may reject them).
+            if not (fb and fb != self._active_model and primary_err.fallback_ok and not any(t.raw for t in history)):
+                raise
+            if deadline is not None and deadline - time.monotonic() < 3:
+                raise
+            logger.warning("AI model %s unavailable (%s); trying fallback model %s", self._active_model, primary_err.user_message, fb)
             try:
-                async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+                result = await self._call_model(fb, body, headers, min(self.retries, 1), deadline)
+            except AIError as fb_err:
+                logger.warning("AI fallback model %s also failed: %s", fb, fb_err.user_message)
+                raise primary_err
+            self._active_model = fb
+            return result
+
+    def _attempt_timeout(self, deadline: float | None) -> httpx.Timeout:
+        t = self.timeout
+        if deadline is not None:
+            t = max(1.0, min(t, deadline - time.monotonic()))        # never let one attempt run past the overall limit
+        return httpx.Timeout(t, connect=min(10.0, t))
+
+    async def _call_model(self, model: str, body: dict, headers: dict, retries: int, deadline: float | None) -> ProviderResult:
+        url = f"{self.base_url}/models/{model}:generateContent"
+        last: AIError | None = None
+        for attempt in range(retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self._attempt_timeout(deadline), transport=self.transport) as client:
                     resp = await client.post(url, json=body, headers=headers)
             except httpx.TimeoutException:
-                last = AIError("The AI provider took too long to answer.", retryable=True)
+                last = AIError("The AI provider took too long to answer. Please try again.", retryable=True, fallback_ok=True)
             except httpx.HTTPError as exc:
-                last = AIError(f"Could not reach the AI provider ({type(exc).__name__}).", retryable=True)
+                last = AIError(f"Could not reach the AI provider ({type(exc).__name__}).", retryable=True, fallback_ok=True)
             else:
                 if resp.status_code == 200:
                     try:
                         return self.parse_response(resp.json())
                     except AIError as exc:
-                        if not exc.retryable or attempt == self.retries:
+                        if not exc.retryable or attempt == retries:
                             raise
                         last = exc
                 else:
                     last = self._http_error(resp.status_code)
                     if not last.retryable:
                         raise last
-            if attempt < self.retries:
-                await asyncio.sleep(self.backoff * (2 ** attempt))
+            if attempt < retries:
+                delay = self.backoff * (2 ** attempt)
+                delay += delay * random.random() * 0.25               # a little jitter so retries don't all land together
+                if deadline is not None and time.monotonic() + delay >= deadline:
+                    break                                             # out of time: stop retrying, report what we have
+                await asyncio.sleep(delay)
         assert last is not None
-        logger.warning("AI call failed after retries: %s", last.user_message)
+        logger.warning("AI call failed after retries (model %s): %s", model, last.user_message)
         raise last
 
     @staticmethod
@@ -210,8 +255,10 @@ class GeminiProvider:
         if status == 400:
             return AIError("The AI provider could not understand the request.", status=status)
         if status == 429:
-            return AIError("The AI provider is busy or the usage limit was reached. Try again shortly.", status=status, retryable=True)
-        return AIError(f"The AI provider had a problem (HTTP {status}).", status=status, retryable=status >= 500)
+            return AIError("The AI provider is busy or the usage limit was reached. Try again shortly.", status=status, retryable=True, fallback_ok=True)
+        if status >= 500:
+            return AIError(f"The AI service is busy right now (HTTP {status}). Please try again in a minute.", status=status, retryable=True, fallback_ok=True)
+        return AIError(f"The AI provider had a problem (HTTP {status}).", status=status)
 
 
 # ------------------------------------------------------------------------------------------------------- mock
@@ -247,7 +294,9 @@ def get_provider() -> AIProvider:
         return _override
     s = get_settings()
     if s.AI_PROVIDER == "gemini":
-        return GeminiProvider(s.GEMINI_API_KEY, s.AI_MODEL, s.AI_BASE_URL, s.AI_TIMEOUT_SECONDS)
+        return GeminiProvider(s.GEMINI_API_KEY, s.AI_MODEL, s.AI_BASE_URL, s.AI_TIMEOUT_SECONDS,
+                              fallback_model=getattr(s, "AI_FALLBACK_MODEL", "") or "",
+                              total_timeout=getattr(s, "AI_TOTAL_TIMEOUT_SECONDS", None))
     return DisabledProvider()
 
 

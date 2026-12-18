@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     AI_MODEL: str = "gemini-3.7-flash"       # confirm the current model name in Google AI Studio; it can change
     AI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     AI_TIMEOUT_SECONDS: float = 45.0
+    AI_TOTAL_TIMEOUT_SECONDS: float = 60.0   # for the whole call - all retries and the fallback together (stops a click hanging for minutes)
+    AI_FALLBACK_MODEL: str = ""              # optional second model tried once if the main one is overloaded/unreachable; empty = off
     AI_TEMPERATURE: float = 0.2
     AI_MAX_OUTPUT_TOKENS: int = 2048
     AI_MAX_TOOL_STEPS: int = 6               # how many times the assistant may look something up before it must answer
