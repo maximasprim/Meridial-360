@@ -82,7 +82,7 @@ export default function ProcurementPage() {
           <EmptyState title="No suppliers yet" body="Add a supplier before creating a purchase order." />
         )}
         {suppliersQuery.data && suppliersQuery.data.length > 0 && (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
             {suppliersQuery.data.map((s) => (
               <Card key={s.id}>
                 <div className="flex items-start justify-between gap-2">
