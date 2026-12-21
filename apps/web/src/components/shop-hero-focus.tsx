@@ -120,7 +120,7 @@ export function HeroFocus({ orgSlug, profile, banners, testimonials, listingCoun
             <span className="h-px w-6 bg-brass-light" aria-hidden />
           </p>
 
-          <h1 className={`mt-4 max-w-3xl font-body font-black uppercase leading-[0.95] tracking-tight ${headSize}`}>
+          <h1 className={`mt-4 max-w-3xl font-body font-black leading-[0.95] tracking-tight ${headSize}`}>
             <span className="block text-paper">{line1}</span>
             {line2 && <span className="block text-brass-light">{line2}</span>}
           </h1>
