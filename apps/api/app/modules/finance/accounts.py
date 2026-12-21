@@ -243,7 +243,7 @@ async def build_journal(db: AsyncSession, org_id: uuid.UUID) -> list[Line]:
             return receipt_method.get(t.reference_id)
         if t.reference_type == "order":
             return order_provider.get(t.reference_id)
-        if t.reference_type == "purchase_order":
+        if t.reference_type in ("purchase_order", "purchase_order_void"):
             return po_method.get(t.reference_id)
         return None
 
@@ -326,7 +326,9 @@ async def build_journal(db: AsyncSession, org_id: uuid.UUID) -> list[Line]:
             continue
         on = ledger_date(m.moved_at, tz)
         memo = f"{m.movement_type.replace('_', ' ')} {m.reference or ''}".strip()
-        if qty > 0 and m.movement_type == "purchase":
+        if m.movement_type == "purchase_reversal":        # a reversed delivery: the supplier is no longer owed for it
+            j.post(on, memo, "stock_received", m.id, [(INVENTORY, "dr", -value, None), (AP, "cr", -value, None)])
+        elif qty > 0 and m.movement_type == "purchase":
             if m.reference in po_numbers:
                 j.post(on, memo, "stock_received", m.id, [(INVENTORY, "dr", value, None), (AP, "cr", value, None)])
             else:

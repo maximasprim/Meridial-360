@@ -7,6 +7,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { EditEntityModal } from "@/components/edit-entity-modal";
 import { PoForm, type PoSubmitBody } from "@/components/po-form";
+import { PoReverseButton } from "@/components/po-reverse";
 import { Card, StatusBadge, ErrorState, Button, Input, Modal, Select } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { ProductionCycle } from "@/lib/cycle-types";
@@ -174,6 +175,7 @@ export default function PurchaseOrderDetailPage() {
             <StatusBadge status={po.status} />
             {can("procurement.manage") && <button type="button" onClick={() => { setEditError(null); setEditOpen(true); }} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}
             {can("procurement.manage") && deletable && <button type="button" onClick={() => setDeleteOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-clay hover:bg-clay/10">Delete</button>}
+            {["received", "invoiced", "paid"].includes(po.status) && <PoReverseButton id={id} poNumber={po.po_number} />}
           </div>
           <h1 className="font-display text-2xl text-forest">{po.po_number}</h1>
           <p className="text-sm text-muted">{supplier?.name ?? "Unknown supplier"}</p>

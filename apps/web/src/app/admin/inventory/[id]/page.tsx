@@ -53,7 +53,7 @@ export default function InventoryItemDetailPage() {
   return (
     <AdminShell>
       {item && (
-        <div className="mb-6 flex items-start justify-between">
+        <div className="mb-2 flex items-start justify-between">
           <div>
             <h1 className="font-display text-2xl text-forest">{item.name}</h1>
             <p className="text-sm text-muted">
@@ -69,7 +69,7 @@ export default function InventoryItemDetailPage() {
         </div>
       )}
 
-      <div className="mb-4 flex justify-end gap-2">
+      <div className="mb-2 flex justify-end gap-2">
         {item && (
           <Can permission="inventory.adjust">
             <Button variant="ghost" onClick={() => setEditOpen(true)}>Edit</Button>

@@ -1,12 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Response, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.modules.identity.deps import require_permission
 from app.modules.identity.models import User
-from app.modules.procurement import schemas, service
+from app.modules.procurement import reversal, schemas, service
 from app.modules.cycles.deps import CycleSel, cycle_filter
 
 router = APIRouter(prefix="/api/v1/procurement", tags=["procurement"])
@@ -135,3 +135,31 @@ async def delete_purchase_order(
     """Delete an order that is requested, rejected or cancelled (it is voided and kept in the audit log). Anything further along is refused."""
     await service.delete_purchase_order(db, user.organization_id, po_id, user.id, reason)
     return Response(status_code=204)
+
+
+def _owner_only(user: User) -> None:
+    if not any(r.name == "Farm Owner" for r in user.roles):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the Farm Owner can reverse a purchase order")
+
+
+@router.get("/purchase-orders/{po_id}/reversal-preview")
+async def preview_purchase_order_reversal(
+    po_id: uuid.UUID,
+    user: User = Depends(require_permission("procurement.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """What reversing this order would undo, and anything that stops it. Changes nothing."""
+    _owner_only(user)
+    return await reversal.preview(db, user.organization_id, po_id)
+
+
+@router.post("/purchase-orders/{po_id}/reverse")
+async def reverse_purchase_order(
+    po_id: uuid.UUID,
+    reason: str = Query(..., min_length=3, max_length=200),
+    user: User = Depends(require_permission("procurement.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a received, invoiced or paid order: opposite Finance and stock entries, then void it."""
+    _owner_only(user)
+    return await reversal.reverse(db, user.organization_id, po_id, user.id, reason.strip())

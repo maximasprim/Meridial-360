@@ -92,7 +92,7 @@ export default function InventoryPage() {
 
       {data && data.length > 0 && (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <div className="w-full sm:w-64">
               <Input className="rounded-full" id="inv-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…" aria-label="Search inventory items" />
             </div>
@@ -103,7 +103,7 @@ export default function InventoryPage() {
             <span className="ml-auto text-xs text-muted">{items.length} {items.length === 1 ? "item" : "items"} · {lowCount} low on stock</span>
           </div>
 
-          <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Filter by category">
+          <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Filter by category">
             <Chip active={active === "all"} onClick={() => setCategory("all")} label="All" count={items.length} />
             {present.map((c) => (
               <Chip key={c} active={active === c} onClick={() => setCategory(c)} label={inventoryCategoryLabel(c)} count={counts.get(c) ?? 0} />
@@ -113,11 +113,11 @@ export default function InventoryPage() {
           {filtered.length === 0 && <EmptyState title="Nothing matches" body="Try another category, clear the search, or turn off the low-stock filter." />}
 
           {sections.map((s) => (
-            <section key={s.title ?? "items"} className="mb-8">
+            <section key={s.title ?? "items"} className="mb-4">
               {s.title && (
                 <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">{s.title} <span className="font-normal">· {s.items.length}</span></h2>
               )}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
                 {s.items.map((item) => <ItemCard key={item.id} item={item} />)}
               </div>
             </section>

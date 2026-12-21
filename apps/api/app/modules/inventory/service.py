@@ -166,19 +166,21 @@ async def _fifo_layers_remaining(
         query = query.where(StockMovement.moved_at <= as_of_moved_at)
     result = await db.execute(query)
 
-    layers: list[list[Decimal]] = []  # each: [remaining_qty, unit_cost]
+    layers: list[list] = []  # each: [remaining_qty, unit_cost, reference]
     for m in result.scalars():
         qty = Decimal(str(m.quantity))
         if qty > 0:
             if m.unit_cost is not None:
-                layers.append([qty, Decimal(str(m.unit_cost))])
+                layers.append([qty, Decimal(str(m.unit_cost)), m.reference])
             # a priced-less inbound movement (unit_cost never supplied, e.g.
             # an old opening_balance) adds no layer - there's no cost basis
             # to draw from, so it's correctly invisible to valuation rather
             # than silently costed at 0.
         elif qty < 0:
             to_consume = -qty
-            for layer in layers:
+            # a reversed delivery takes back its own layer, not the oldest stock
+            own = [l for l in layers if m.movement_type == "purchase_reversal" and l[2] == m.reference and l[1] == Decimal(str(m.unit_cost or 0))]
+            for layer in own or layers:
                 if to_consume <= 0:
                     break
                 take = min(layer[0], to_consume)
@@ -206,7 +208,7 @@ async def fifo_unit_cost_for_consumption(
     remaining = Decimal(str(quantity))
     total_cost = Decimal("0")
     total_taken = Decimal("0")
-    for qty, cost in layers:
+    for qty, cost, _ in layers:
         if remaining <= 0:
             break
         take = min(qty, remaining)
@@ -234,8 +236,8 @@ async def item_valuation(db: AsyncSession, item_id: uuid.UUID) -> tuple[Decimal,
     layers = await _fifo_layers_remaining(db, item_id)
     if not layers:
         return Decimal("0"), None
-    quantity = sum((qty for qty, _ in layers), Decimal("0"))
-    value = sum((qty * cost for qty, cost in layers), Decimal("0")).quantize(Decimal("0.01"))
+    quantity = sum((qty for qty, *_ in layers), Decimal("0"))
+    value = sum((qty * cost for qty, cost, _ in layers), Decimal("0")).quantize(Decimal("0.01"))
     return quantity, value
 
 
