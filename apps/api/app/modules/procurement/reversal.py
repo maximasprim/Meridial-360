@@ -4,12 +4,14 @@ Nothing is erased: the stock and Finance ledgers are append-only, so every entry
 opposite one, dated like the original so that past months net to zero. The order is then voided (hidden from lists) and
 a full copy is kept in the audit log. Farm Owner only.
 """
+import logging
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.cycles.deps import ensure_writable
@@ -20,6 +22,7 @@ from app.modules.inventory.models import InventoryItem, StockMovement
 from app.modules.inventory.service import _fifo_layers_remaining, current_stock
 from app.modules.procurement import service
 
+logger = logging.getLogger(__name__)
 REVERSIBLE = ("received", "invoiced", "paid")
 FINANCE_REVERSAL_REF = "purchase_order_void"      # its own type: one "purchase_order" entry per category is enforced
 STOCK_REVERSAL_TYPE = "purchase_reversal"
@@ -91,6 +94,22 @@ async def preview(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID) -> dict
 
 
 async def reverse(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID, user_id: uuid.UUID, reason: str) -> dict:
+    """Run the reversal; if the database refuses a row, undo everything and say so in plain words.
+
+    An unhandled database error becomes a bare 500 with no CORS headers, which the browser reports as a dropped
+    connection - so the screen could only say "please try again". A normal error response carries the reason.
+    """
+    try:
+        return await _reverse(db, org_id, po_id, user_id, reason)
+    except IntegrityError as exc:
+        await db.rollback()
+        logger.exception("purchase order reversal rejected by the database (po_id=%s)", po_id)
+        hint = " The database may be missing its latest update (run the database migrations)." if "valid_movement_type" in str(exc.orig) else ""
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            "The database refused part of this reversal, so nothing was changed." + hint) from exc
+
+
+async def _reverse(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID, user_id: uuid.UUID, reason: str) -> dict:
     po = await service._lock_purchase_order(db, org_id, po_id)      # a second click finds it voided: 404, never twice
     found = await _collect(db, org_id, po)
     if found["blockers"]:
