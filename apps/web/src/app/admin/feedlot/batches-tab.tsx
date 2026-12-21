@@ -78,14 +78,20 @@ export function BatchesTab() {
         {settling && <p className="text-sm text-muted">Loading…</p>}
         {!settling && intake.error && <ErrorState message={errMsg(intake.error, "Failed to load batches")} />}
         {!settling && intake.data && intake.data.length === 0 && <EmptyState title="No intake batches" body="Create one when a group of animals arrives, then add the animals with their entry weights." />}
-        <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
+        <div className="text-sm max-h-[calc(100vh-10rem)] min-h-[16rem] overflow-y-auto pr-1">
           {(settling ? [] : intake.data ?? []).map((b) => (
-            <tr key={b.id} className="border-b border-hairline/60">
-              <td className="py-2"><div className="font-medium"><button type="button" className="text-left hover:text-brass hover:underline" title="Open this batch" onClick={() => setViewIntake(b.id)}>{b.name}</button>{b.production_cycle_id && <span className="ml-2 rounded-full border border-forest/30 bg-forest/10 px-2 py-0.5 text-[11px] font-normal text-forest">{cycles.find((c) => c.id === b.production_cycle_id)?.name ?? "cycle"}</span>}</div><div className="text-xs text-muted">{formatDate(b.delivered_on)}{b.source ? ` · ${b.source}` : ""} · {b.sex_class}{b.target_weight_kg ? ` · target ${Number(b.target_weight_kg)} kg` : ""}</div></td>
-              <td className="text-right text-xs">{b.head_registered} of {b.head_purchased} added<div className="text-muted">KES {kes(b.landed_cost_per_head)} / head</div></td>
-              <td className="whitespace-nowrap text-right"><Button variant="ghost" onClick={() => setViewIntake(b.id)}>Manage</Button> <Button variant="ghost" onClick={() => { setError(null); setReg(null); setRows(blankTagRows()); setAttempted(false); setAddFor(b); }}>Add animals</Button></td>
-            </tr>))}
-        </tbody></table></div>
+            <div key={b.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline/60 py-2">
+              <div className="min-w-[11rem] flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                  <button type="button" className="whitespace-nowrap text-left hover:text-brass hover:underline" title="Open this batch" onClick={() => setViewIntake(b.id)}>{b.name}</button>
+                  {b.production_cycle_id && <span className="whitespace-nowrap rounded-full border border-forest/30 bg-forest/10 px-2 py-0.5 text-[11px] font-normal text-forest">{cycles.find((c) => c.id === b.production_cycle_id)?.name ?? "cycle"}</span>}
+                </div>
+                <div className="text-xs text-muted">{formatDate(b.delivered_on)}{b.source ? ` · ${b.source}` : ""} · {b.sex_class}{b.target_weight_kg ? ` · target ${Number(b.target_weight_kg)} kg` : ""}</div>
+              </div>
+              <div className="whitespace-nowrap text-right text-xs">{b.head_registered} of {b.head_purchased} added<div className="text-muted">KES {kes(b.landed_cost_per_head)} / head</div></div>
+              <div className="flex shrink-0 gap-1 whitespace-nowrap"><Button variant="ghost" onClick={() => setViewIntake(b.id)}>Manage</Button><Button variant="ghost" onClick={() => { setError(null); setReg(null); setRows(blankTagRows()); setAttempted(false); setAddFor(b); }}>Add animals</Button></div>
+            </div>))}
+        </div>
       </Card>
 
       <Card>
@@ -96,7 +102,7 @@ export function BatchesTab() {
         {settling && <p className="text-sm text-muted">Loading…</p>}
         {!settling && sales.error && <ErrorState message={errMsg(sales.error, "Failed to load sale batches")} />}
         {!settling && sales.data && sales.data.length === 0 && <EmptyState title="No sale batches" body="A sale batch is one dispatch day. Create it, then record the animals sold on the Sales & exits tab." />}
-        <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>
+        <div className="overflow-x-auto max-h-[calc(100vh-14rem)] min-h-[16rem] overflow-y-auto pr-1"><table className="w-full text-sm"><tbody>
           {(settling ? [] : sales.data ?? []).map((b) => (
             <tr key={b.id} className="border-b border-hairline/60">
               <td className="py-2"><div className="font-medium"><button type="button" className="text-left hover:text-brass hover:underline" title="Open this sale" onClick={() => setViewSale(b.id)}>Sale {b.batch_number}</button></div><div className="text-xs text-muted">{formatDate(b.sold_on)}{b.buyer_name ? ` · ${b.buyer_name}` : ""}</div></td>

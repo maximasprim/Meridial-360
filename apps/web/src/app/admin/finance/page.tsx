@@ -112,7 +112,7 @@ export default function FinancePage() {
 
   return (
     <AdminShell>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl text-forest">Finance</h1>
           <p className="text-sm text-muted">
@@ -127,7 +127,7 @@ export default function FinancePage() {
         </div>
       </div>
 
-      <div className="mb-6 flex gap-1 border-b border-hairline">
+      <div className="mb-3 flex gap-1 border-b border-hairline">
         {tabs.map((t) => (
           <button
             key={t}
@@ -159,7 +159,7 @@ export default function FinancePage() {
 
       {tab === "Summary" && (
         <div>
-          <div className="mb-4 flex items-end gap-3">
+          <div className="mb-2 flex items-end gap-3">
             <Input id="start-date" label="From" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             <Input id="end-date" label="To" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </div>
@@ -170,7 +170,7 @@ export default function FinancePage() {
           {summaryQuery.data && (
             <>
               {Number(summaryQuery.data.estimated_expense ?? 0) > 0 && (
-                <p className="mb-3 rounded-md border border-brass/40 bg-brass/10 px-3 py-2 text-sm text-ink">
+                <p className="mb-2 rounded-md border border-brass/40 bg-brass/10 px-3 py-2 text-sm text-ink">
                   KES {Number(summaryQuery.data.estimated_expense).toLocaleString()} of these expenses is stock used at an <em>estimated</em> cost.{" "}
                   <button type="button" className="font-medium text-forest underline" onClick={() => setTab("Transactions")}>Review estimated costs</button>
                 </p>
@@ -195,12 +195,12 @@ export default function FinancePage() {
                   </label>
                 </div>
               )}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
                 <StatCard label="Income" value={`KES ${Number(summaryQuery.data.total_income).toLocaleString()}`} />
                 <StatCard label="Expenses" value={`KES ${Number(summaryQuery.data.total_expense).toLocaleString()}`} />
                 <StatCard label="Net" value={`KES ${Number(summaryQuery.data.net_income).toLocaleString()}`} />
               </div>
-              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
                 <Card>
                   <h2 className="mb-3 font-display text-lg text-forest">Income by category</h2>
                   {Object.keys(summaryQuery.data.income_by_category).length === 0 ? (
@@ -287,7 +287,7 @@ export default function FinancePage() {
 
       {tab === "By activity & farm" && (
         <div>
-          <div className="mb-4 flex flex-wrap items-end gap-3">
+          <div className="mb-3 flex flex-wrap items-end gap-3">
             <Input id="ba-start" label="From" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             <Input id="ba-end" label="To" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
             <Select id="ba-farm" label="Sub-farm" value={reportFarm} onChange={(e) => setReportFarm(e.target.value)}>
@@ -301,8 +301,8 @@ export default function FinancePage() {
           </div>
           {activityQuery.error && <ErrorState message={activityQuery.error instanceof ApiError ? activityQuery.error.message : "Failed to load report"} />}
           {activityQuery.data && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-2">
                 <StatCard label="Income (KES)" value={money(activityQuery.data.totals.income)} />
                 <StatCard label="Expenses (KES)" value={money(activityQuery.data.totals.expense)} />
                 <StatCard label="Net (KES)" value={money(activityQuery.data.totals.net)} hint={activityQuery.data.totals.margin_pct == null ? undefined : `${activityQuery.data.totals.margin_pct}% margin`} />
@@ -332,7 +332,7 @@ export default function FinancePage() {
       {tab === "Profitability" && (
         <div>
           {profitabilityQuery.data && (
-            <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="mb-2 grid grid-cols-1 gap-2 md:grid-cols-2">
               <Card>
                 <h2 className="mb-3 font-display text-lg text-forest">Most profitable</h2>
                 {profitabilityQuery.data.most_profitable.length === 0 ? (

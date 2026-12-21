@@ -104,21 +104,21 @@ export function CashFlowView({ start, end, onStart, onEnd }: { start: string; en
   return (
     <div>
       <DateRange id="cf" start={start} end={end} onStart={onStart} onEnd={onEnd} />
-      <p className="mb-4 max-w-3xl text-sm text-muted">
+      <p className="mb-4 max-w-8xl text-sm text-muted">
         Money that actually moved. Stock counts here on the day the order was <em>paid</em>, not when it is later used up
         (the Summary shows it when used). Customer credit counts when the customer pays.
       </p>
       {q.error && <ErrorState message={errMsg(q.error, "Failed to load cash flow")} />}
       {q.data && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
             <StatCard label="Opening cash (KES)" value={fmt(q.data.opening_cash)} />
             <StatCard label="Cash in (KES)" value={fmt(q.data.total_cash_in)} />
             <StatCard label="Cash out (KES)" value={fmt(q.data.total_cash_out)} />
             <StatCard label="Closing cash (KES)" value={fmt(q.data.closing_cash)}
               hint={Number(q.data.closing_cash) < 0 ? "Negative: record the opening balance or capital in Formal accounts → Funding & transfers" : undefined} />
           </div>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             <Card>
               <h2 className="mb-3 font-display text-lg text-forest">Cash in</h2>
               <CashRows rows={q.data.cash_in} empty="No money received in this range." />
@@ -242,7 +242,7 @@ export function IncomeStatementView({ start, end, onStart, onEnd }: { start: str
       <DateRange id="is" start={start} end={end} onStart={onStart} onEnd={onEnd} />
       {q.error && <ErrorState message={errMsg(q.error, "Failed to load income statement")} />}
       {q.data && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           <Card>
             <h2 className="mb-3 font-display text-lg text-forest">Income statement</h2>
             <StatementBlock title="Revenue" rows={q.data.revenue} total={q.data.total_revenue} totalLabel="Total revenue" />
@@ -313,7 +313,7 @@ export function BalanceSheetView({ asOf, onAsOf }: { asOf: string; onAsOf: (v: s
       {q.error && <ErrorState message={errMsg(q.error, "Failed to load balance sheet")} />}
       {d && (
         <>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             <Card>
               <h2 className="mb-3 font-display text-lg text-forest">Assets</h2>
               <StatementBlock title="What the farm has" rows={d.assets} total={d.total_assets} totalLabel="Total assets" />
@@ -422,7 +422,7 @@ export function FundingView() {
     onError: (e) => setError(errMsg(e, "Failed to save")),
   });
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
       <Card>
         <h2 className="mb-1 font-display text-lg text-forest">Funding and transfers</h2>
         <p className="mb-3 text-xs text-muted">
@@ -513,11 +513,11 @@ export function CashAccountsView({ asOf, onAsOf }: { asOf: string; onAsOf: (v: s
   const allPicked = items.length > 0 && items.every((i) => picked.has(i.source_id));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <Input id="ca-asof" label="As at" type="date" value={asOf} onChange={(e) => onAsOf(e.target.value)} />
       {summary.error && <ErrorState message={errMsg(summary.error, "Failed to load accounts")} />}
       {summary.data && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
           {summary.data.accounts.map((a) => <StatCard key={a.code} label={`${a.name} (KES)`} value={fmt(a.balance)} />)}
           <StatCard label="Total cash and bank (KES)" value={fmt(summary.data.total)} />
         </div>
@@ -648,16 +648,16 @@ export function FixedAssetsView({ asOf, onAsOf }: { asOf: string; onAsOf: (v: st
   });
   const d = q.data;
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <Input id="fa-asof" label="As at" type="date" value={asOf} onChange={(e) => onAsOf(e.target.value)} />
-      <p className="max-w-3xl text-sm text-muted">
+      <p className="max-w-8xl text-sm text-muted">
         Assets you keep for years are <em>investments</em>: buying one is not an expense. Its cost is spread over its useful life as depreciation, booked at each
         month end, and when it is sold the books show a gain or a loss. Land and anything with no useful life is never depreciated.
       </p>
       {q.error && <ErrorState message={errMsg(q.error, "Failed to load fixed assets")} />}
       {d && (
         <>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
             <StatCard label="Cost (KES)" value={fmt(d.total_cost)} />
             <StatCard label="Accumulated depreciation (KES)" value={fmt(d.total_accumulated_depreciation)} />
             <StatCard label="Net book value (KES)" value={fmt(d.total_net_book_value)} />
