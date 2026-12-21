@@ -32,10 +32,16 @@ class AssetCreate(BaseModel):
 
 
 class AssetUpdate(BaseModel):
-    name: str | None = None
+    """Every detail of an asset can be corrected. Fields that are part of the books (cost, acquisition date, useful life,
+    salvage value) are checked against Finance and disposal in service.update_asset before they are accepted."""
+    asset_number: str | None = Field(default=None, min_length=1, max_length=32)
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    asset_type: str | None = Field(default=None, pattern=ASSET_TYPE_PATTERN)
     serial_number: str | None = None
     condition: str | None = Field(default=None, pattern=ASSET_CONDITION_PATTERN)
     status: str | None = Field(default=None, pattern=ASSET_STATUS_PATTERN)
+    acquisition_date: date | None = None
+    acquisition_cost: Decimal | None = Field(default=None, ge=0)
     useful_life_years: int | None = Field(default=None, gt=0)
     salvage_value: Decimal | None = Field(default=None, ge=0)
     warranty_expiry: date | None = None
@@ -43,6 +49,18 @@ class AssetUpdate(BaseModel):
     assigned_location_id: uuid.UUID | None = None
     supplier_id: uuid.UUID | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def _required_fields_cannot_be_cleared(self) -> "AssetUpdate":
+        # Sending null for a column that cannot be empty would otherwise fail inside the database as a 500.
+        for name in ("asset_number", "name", "asset_type", "condition", "status"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name.replace('_', ' ').capitalize()} cannot be empty")
+        if "asset_number" in self.model_fields_set:
+            self.asset_number = self.asset_number.strip()
+            if not self.asset_number:
+                raise ValueError("Asset number cannot be empty")
+        return self
 
 
 class AssetDispose(BaseModel):
@@ -69,6 +87,22 @@ class MaintenanceRecordCreate(BaseModel):
     cost: Decimal | None = Field(default=None, ge=0)
     performed_by: str | None = None
     next_due_date: date | None = None
+
+
+class MaintenanceRecordUpdate(BaseModel):
+    maintenance_type: str | None = Field(default=None, pattern=MAINTENANCE_TYPE_PATTERN)
+    maintenance_date: date | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=255)
+    cost: Decimal | None = Field(default=None, ge=0)
+    performed_by: str | None = None
+    next_due_date: date | None = None
+
+    @model_validator(mode="after")
+    def _required_fields_cannot_be_cleared(self) -> "MaintenanceRecordUpdate":
+        for name in ("maintenance_type", "maintenance_date", "description"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name.replace('_', ' ').capitalize()} cannot be empty")
+        return self
 
 
 class MaintenanceRecordOut(BaseModel):

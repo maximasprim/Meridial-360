@@ -285,6 +285,8 @@ async def assign(db, org_id, cycle_id, req: AssignRequest) -> dict:
                 conds.append(actcol == w.activity)
             if w.farm_id and hasattr(model, "farm_id"):
                 conds.append(model.farm_id == w.farm_id)
+            if key == "purchase_orders":
+                conds.append(model.voided_at.is_(None))          # a deleted (voided) order is not tagged into a cycle
             # records with no tag of their own AND (for the ledgers) no cycle derived from their animals
             untagged = model.production_cycle_id.is_(None)
             if key == "finance":

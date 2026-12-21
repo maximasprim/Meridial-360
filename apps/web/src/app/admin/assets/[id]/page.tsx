@@ -2,14 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
+import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { EditEntityModal } from "@/components/edit-entity-modal";
+import { PencilIcon, TrashIcon } from "@/components/row-icons";
 import { useCan } from "@/lib/use-auth";
 import { Card, StatusBadge, ErrorState, Button, Input, Select, Modal } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
-import type { AssetDetail } from "@/lib/types";
+import type { AssetDetail, MaintenanceRecord } from "@/lib/types";
 import { assetCategoryLabel, assetCategoryOfType, assetTypeLabel } from "@/lib/taxonomy";
 import { formatDate } from "@/lib/format";
 
@@ -21,6 +23,10 @@ export default function AssetDetailPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editRecord, setEditRecord] = useState<MaintenanceRecord | null>(null);
+  const [deleteRecord, setDeleteRecord] = useState<MaintenanceRecord | null>(null);
+  const router = useRouter();
   const can = useCan();
   const [maintenanceType, setMaintenanceType] = useState<string>(MAINTENANCE_TYPES[0]);
   const [maintenanceDate, setMaintenanceDate] = useState("");
@@ -128,9 +134,29 @@ export default function AssetDetailPage() {
         </form>
       </Modal>
       <EditEntityModal entity="assets" id={id} record={asset} open={editOpen} onClose={() => setEditOpen(false)} invalidate={[["asset", id], ["assets"]]} />
+      <ConfirmDeleteModal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Delete this asset?"
+        message={`Delete ${asset.name} (${asset.asset_number})? ${asset.maintenance_records.length > 0 ? `Its ${asset.maintenance_records.length} maintenance record(s) are deleted with it. ` : ""}This can't be undone. An asset whose purchase is in Finance, or that has fuel logs or shop history, can't be deleted - use Dispose for those.`}
+        path={`/api/v1/assets/${id}`}
+        invalidate={[["assets"]]}
+        onDeleted={() => router.push("/admin/assets")}
+      />
+      {editRecord && (
+        <EditEntityModal entity="maintenance" id={`${id}:${editRecord.id}`} record={editRecord} open onClose={() => setEditRecord(null)} invalidate={[["asset", id], ["assets"]]} />
+      )}
+      <ConfirmDeleteModal
+        open={deleteRecord !== null}
+        onClose={() => setDeleteRecord(null)}
+        title="Delete this maintenance record?"
+        message={deleteRecord ? `Delete the ${deleteRecord.maintenance_type} record "${deleteRecord.description}" from ${formatDate(deleteRecord.maintenance_date)}? This can't be undone.` : ""}
+        path={deleteRecord ? `/api/v1/assets/${id}/maintenance/${deleteRecord.id}` : ""}
+        invalidate={[["asset", id], ["assets"]]}
+      />
       <div className="mb-6 flex items-start justify-between">
         <div>
-          <div className="mb-2 flex items-center gap-3"><StatusBadge status={asset.status} />{can("assets.manage") && <button type="button" onClick={() => setEditOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}</div>
+          <div className="mb-2 flex items-center gap-3"><StatusBadge status={asset.status} />{can("assets.manage") && <button type="button" onClick={() => setEditOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}{can("assets.manage") && <button type="button" onClick={() => setDeleteOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-clay hover:bg-clay/10">Delete</button>}</div>
           <h1 className="font-display text-2xl text-forest">{asset.name}</h1>
           <p className="text-sm text-muted">{asset.asset_number} · {assetCategoryLabel(asset.category ?? assetCategoryOfType(asset.asset_type))} · {assetTypeLabel(asset.asset_type)}</p>
         </div>
@@ -235,7 +261,15 @@ export default function AssetDetailPage() {
                     <span className="capitalize text-ink">{r.maintenance_type} - {r.description}</span>
                     <span className="text-muted">{r.cost ? `KES ${Number(r.cost).toLocaleString()}` : "-"}</span>
                   </div>
-                  <p className="text-xs text-muted">{formatDate(r.maintenance_date)}</p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-muted">{formatDate(r.maintenance_date)}{r.performed_by ? ` · ${r.performed_by}` : ""}</p>
+                    {can("assets.manage") && (
+                      <span className="flex gap-1">
+                        <button type="button" aria-label="Edit maintenance record" title="Edit" onClick={() => setEditRecord(r)} className="rounded p-1 text-muted transition-colors hover:bg-forest/10 hover:text-forest"><PencilIcon /></button>
+                        <button type="button" aria-label="Delete maintenance record" title="Delete" onClick={() => setDeleteRecord(r)} className="rounded p-1 text-muted transition-colors hover:bg-clay/10 hover:text-clay"><TrashIcon /></button>
+                      </span>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

@@ -1,12 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
+import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
+import { EditEntityModal } from "@/components/edit-entity-modal";
+import { PoForm, type PoSubmitBody } from "@/components/po-form";
 import { Card, StatusBadge, ErrorState, Button, Input, Modal, Select } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
-import type { PurchaseOrderDetail, Supplier } from "@/lib/types";
+import type { ProductionCycle } from "@/lib/cycle-types";
+import { useCan } from "@/lib/use-auth";
+import type { InventoryItem, PurchaseOrderDetail, Supplier } from "@/lib/types";
 import { formatDate, formatDateTime } from "@/lib/format";
 
 const PO_TRANSITIONS: Record<string, string[]> = {
@@ -33,6 +38,11 @@ export default function PurchaseOrderDetailPage() {
   const queryClient = useQueryClient();
   const [statusError, setStatusError] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const router = useRouter();
+  const can = useCan();
   const [pay, setPay] = useState({ paid_on: new Date().toLocaleDateString("en-CA"), payment_method: "bank", payment_reference: "" });
 
   const poQuery = useQuery<PurchaseOrderDetail>({
@@ -42,6 +52,29 @@ export default function PurchaseOrderDetailPage() {
   const suppliersQuery = useQuery<Supplier[]>({
     queryKey: ["suppliers"],
     queryFn: () => apiFetch<Supplier[]>("/api/v1/procurement/suppliers"),
+  });
+
+  // Only needed while the edit form is open.
+  const itemsQuery = useQuery<InventoryItem[]>({
+    queryKey: ["inventory-items"],
+    queryFn: () => apiFetch<InventoryItem[]>("/api/v1/inventory/items"),
+    enabled: editOpen,
+  });
+  const cyclesQuery = useQuery<ProductionCycle[]>({
+    queryKey: ["production-cycles"],
+    queryFn: () => apiFetch<ProductionCycle[]>("/api/v1/production-cycles"),
+    enabled: editOpen,
+  });
+
+  const saveOrder = useMutation({
+    mutationFn: (body: PoSubmitBody) => apiFetch(`/api/v1/procurement/purchase-orders/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["purchase-order", id] });
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      setEditError(null);
+      setEditOpen(false);
+    },
+    onError: (err) => setEditError(err instanceof ApiError ? err.message : "Couldn't save the order."),
   });
 
   const changeStatus = useMutation({
@@ -88,12 +121,60 @@ export default function PurchaseOrderDetailPage() {
   const po = poQuery.data;
   const supplier = suppliersQuery.data?.find((s) => s.id === po.supplier_id);
   const nextStatuses = PO_TRANSITIONS[po.status] ?? [];
+  // Before goods are received nothing has reached the stock ledger or Finance, so the whole order can change; after, only its header.
+  const fullEdit = ["requested", "approved", "ordered"].includes(po.status);
+  const deletable = ["requested", "rejected", "cancelled"].includes(po.status);   // an approved/ordered order is cancelled first
 
   return (
     <AdminShell>
+      {fullEdit ? (
+        <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit purchase order" size="lg">
+          <PoForm
+            error={editError}
+            pending={saveOrder.isPending}
+            suppliers={suppliersQuery.data ?? []}
+            suppliersLoading={suppliersQuery.isLoading}
+            items={itemsQuery.data ?? []}
+            itemsLoading={itemsQuery.isLoading}
+            cycles={(cyclesQuery.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
+            initial={{
+              po_number: po.po_number,
+              supplier_id: po.supplier_id,
+              order_date: po.order_date ?? "",
+              expected_delivery_date: po.expected_delivery_date ?? "",
+              notes: po.notes ?? "",
+              production_cycle_id: po.production_cycle_id ?? "",
+              lines: po.items.map((i) => ({
+                inventory_item_id: i.inventory_item_id ?? "",
+                description: i.description,
+                quantity: i.quantity,
+                unit_cost: i.unit_cost,
+                expense_category: i.expense_category && i.expense_category !== "other_expense" ? i.expense_category : "",
+              })),
+            }}
+            onSubmit={(b) => { setEditError(null); saveOrder.mutate(b); }}
+          />
+        </Modal>
+      ) : (
+        <EditEntityModal entity="purchaseOrders" id={id} record={po} open={editOpen} onClose={() => setEditOpen(false)} invalidate={[["purchase-order", id], ["purchase-orders"]]} />
+      )}
+      <ConfirmDeleteModal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Delete this purchase order?"
+        message={`Delete ${po.po_number}? It disappears from your lists, and a full copy is kept in the audit log. This can't be undone.`}
+        path={`/api/v1/procurement/purchase-orders/${id}`}
+        askReason
+        invalidate={[["purchase-orders"]]}
+        onDeleted={() => router.push("/admin/procurement")}
+      />
       <div className="mb-6 flex items-start justify-between">
         <div>
-          <div className="mb-2"><StatusBadge status={po.status} /></div>
+          <div className="mb-2 flex items-center gap-3">
+            <StatusBadge status={po.status} />
+            {can("procurement.manage") && <button type="button" onClick={() => { setEditError(null); setEditOpen(true); }} className="rounded border border-hairline px-2 py-0.5 text-xs text-forest hover:bg-forest/5">Edit</button>}
+            {can("procurement.manage") && deletable && <button type="button" onClick={() => setDeleteOpen(true)} className="rounded border border-hairline px-2 py-0.5 text-xs text-clay hover:bg-clay/10">Delete</button>}
+          </div>
           <h1 className="font-display text-2xl text-forest">{po.po_number}</h1>
           <p className="text-sm text-muted">{supplier?.name ?? "Unknown supplier"}</p>
         </div>

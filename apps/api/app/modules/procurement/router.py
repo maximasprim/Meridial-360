@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -49,7 +49,18 @@ async def update_supplier(
     user: User = Depends(require_permission("procurement.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.update_supplier(db, user.organization_id, supplier_id, req)
+    return await service.update_supplier(db, user.organization_id, supplier_id, req, user.id)
+
+
+@router.delete("/suppliers/{supplier_id}", status_code=204)
+async def delete_supplier(
+    supplier_id: uuid.UUID,
+    user: User = Depends(require_permission("procurement.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a supplier that was never used. Refused (409) once it has purchase orders or assets - mark it inactive instead."""
+    await service.delete_supplier(db, user.organization_id, supplier_id, user.id)
+    return Response(status_code=204)
 
 
 # ---- Purchase orders --------------------------------------------------------
@@ -101,3 +112,26 @@ async def update_purchase_order_status(
     db: AsyncSession = Depends(get_db),
 ):
     return await service.update_status(db, user.organization_id, po_id, user.id, req)
+
+
+@router.patch("/purchase-orders/{po_id}", response_model=schemas.PurchaseOrderOut)
+async def update_purchase_order(
+    po_id: uuid.UUID,
+    req: schemas.PurchaseOrderUpdate,
+    user: User = Depends(require_permission("procurement.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Correct an order. Lines, supplier and number only until goods are received; notes and dates any time; payment details once paid."""
+    return await service.update_purchase_order(db, user.organization_id, po_id, user.id, req)
+
+
+@router.delete("/purchase-orders/{po_id}", status_code=204)
+async def delete_purchase_order(
+    po_id: uuid.UUID,
+    reason: str | None = Query(None, max_length=255),
+    user: User = Depends(require_permission("procurement.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an order that is requested, rejected or cancelled (it is voided and kept in the audit log). Anything further along is refused."""
+    await service.delete_purchase_order(db, user.organization_id, po_id, user.id, reason)
+    return Response(status_code=204)

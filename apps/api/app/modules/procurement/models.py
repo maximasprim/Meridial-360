@@ -54,6 +54,11 @@ class PurchaseOrder(Base, UUIDPKMixin, TimestampMixin):
     payment_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
     payment_reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
     finance_posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when a never-actioned order is deleted (migration 0070). The order and its status history stay on file (the history is
+    # append-only), but every list and lookup leaves a voided order out.
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     supplier: Mapped["Supplier"] = relationship(back_populates="purchase_orders")
     items: Mapped[list["PurchaseOrderItem"]] = relationship(

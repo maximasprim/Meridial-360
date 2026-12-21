@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminShell } from "@/components/admin-shell";
 import { Can } from "@/components/can";
+import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
+import { EditEntityModal } from "@/components/edit-entity-modal";
 import { Card, Button, Input, Select, Modal, ErrorState } from "@/components/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { InventoryItem, StockMovement } from "@/lib/types";
@@ -20,6 +22,9 @@ export default function InventoryItemDetailPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
   const itemsQuery = useQuery<InventoryItem[]>({
@@ -64,9 +69,36 @@ export default function InventoryItemDetailPage() {
         </div>
       )}
 
-      <div className="mb-4 flex justify-end">
+      <div className="mb-4 flex justify-end gap-2">
+        {item && (
+          <Can permission="inventory.adjust">
+            <Button variant="ghost" onClick={() => setEditOpen(true)}>Edit</Button>
+            <Button variant="ghost" className="!text-clay" onClick={() => setDeleteOpen(true)}>Delete</Button>
+          </Can>
+        )}
         <Can permission="inventory.adjust"><Button onClick={() => { setError(null); setModalOpen(true); }}>+ Record movement</Button></Can>
       </div>
+      {item && (
+        <>
+          <EditEntityModal
+            entity="inventory"
+            id={id}
+            record={{ ...item, has_movements: (movementsQuery.data?.length ?? 0) > 0 }}
+            open={editOpen}
+            onClose={() => setEditOpen(false)}
+            invalidate={[["inventory-items"], ["inventory-item", id, "movements"]]}
+          />
+          <ConfirmDeleteModal
+            open={deleteOpen}
+            onClose={() => setDeleteOpen(false)}
+            title="Delete this stock item?"
+            message={`Delete ${item.name}? This can't be undone. An item that has any stock movement, or is on a purchase order, can't be deleted because the stock records are permanent.`}
+            path={`/api/v1/inventory/items/${id}`}
+            invalidate={[["inventory-items"]]}
+            onDeleted={() => router.push("/admin/inventory")}
+          />
+        </>
+      )}
 
       <Card>
         {movementsQuery.isLoading && <p className="text-sm text-muted">Loading…</p>}

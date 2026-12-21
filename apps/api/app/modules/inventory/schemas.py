@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.inventory.taxonomy import CATEGORY_PATTERN, normalize_category
 
@@ -22,6 +22,30 @@ class InventoryItemCreate(BaseModel):
     @classmethod
     def _normalise_category(cls, v):
         return normalize_category(v)      # 'Animal drugs', 'animal_drug' -> 'medicine'
+
+
+class InventoryItemUpdate(BaseModel):
+    """Every detail of a stock item can be corrected. The unit and category are checked against the item's stock history in
+    service.update_item, because its movements are permanent and were recorded in the old unit / booked under the old category."""
+    farm_id: uuid.UUID | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    category: str | None = Field(default=None, pattern=CATEGORY_PATTERN)
+    unit: str | None = Field(default=None, min_length=1, max_length=16)
+    reorder_level: Decimal | None = Field(default=None, ge=0)
+    allow_negative_stock: bool | None = None
+    notes: str | None = None
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _normalise_category(cls, v):
+        return normalize_category(v)
+
+    @model_validator(mode="after")
+    def _required_fields_cannot_be_cleared(self) -> "InventoryItemUpdate":
+        for name in ("name", "category", "unit", "reorder_level", "allow_negative_stock"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name.replace('_', ' ').capitalize()} cannot be empty")
+        return self
 
 
 class InventoryItemOut(BaseModel):

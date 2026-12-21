@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -33,6 +33,28 @@ async def create_item(
         reorder_level=item.reorder_level, allow_negative_stock=item.allow_negative_stock,
         notes=item.notes, current_stock=0,
     )
+
+
+@router.patch("/items/{item_id}", response_model=schemas.InventoryItemOut)
+async def update_item(
+    item_id: uuid.UUID,
+    req: schemas.InventoryItemUpdate,
+    user: User = Depends(require_permission("inventory.adjust")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Correct any detail of a stock item. The unit and category are refused when the item's stock history makes the change unsafe."""
+    return await service.update_item(db, user.organization_id, item_id, req, user.id)
+
+
+@router.delete("/items/{item_id}", status_code=204)
+async def delete_item(
+    item_id: uuid.UUID,
+    user: User = Depends(require_permission("inventory.adjust")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an item set up by mistake. Refused (409) once it has any stock movement or is on a purchase order."""
+    await service.delete_item(db, user.organization_id, item_id, user.id)
+    return Response(status_code=204)
 
 
 @router.get("/items/{item_id}/movements", response_model=list[schemas.StockMovementOut])

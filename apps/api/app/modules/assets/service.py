@@ -3,13 +3,15 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.assets.models import Asset, AssetMaintenanceRecord, AssetCounter
 from app.core.events import publish
 from app.modules.assets import schemas
 from app.modules.assets.taxonomy import TYPES_IN_CATEGORY, category_for
+from app.modules.identity.audit_trail import add_audit
 
 
 async def _next_asset_number(db: AsyncSession, org_id: uuid.UUID) -> str:
@@ -166,23 +168,132 @@ async def list_assets(
     return [_to_out(a) for a in result.scalars().all()]
 
 
+# What the asset's cost, dates and depreciation settings feed: the books' depreciation, and (once sold) the gain or loss.
+_FINANCIAL_FIELDS = ("acquisition_cost", "acquisition_date", "useful_life_years", "salvage_value")
+# What the ledger entry for the purchase was written from: it cannot be altered, so these stop moving once it exists.
+_BOOKED_FIELDS = ("acquisition_cost", "acquisition_date")
+
+
+def _same(old, new) -> bool:
+    if old is None or new is None:
+        return old is None and new is None
+    if isinstance(old, (int, float, Decimal)) or isinstance(new, (int, float, Decimal)):
+        return Decimal(str(old)) == Decimal(str(new))
+    return old == new
+
+
+async def _purchase_is_in_finance(db: AsyncSession, org_id: uuid.UUID, asset: Asset) -> bool:
+    """True once the asset's cost is part of the ledger - by its own 'record purchase', or linked from another expense."""
+    from app.modules.finance.asset_capital import asset_has_capital_links
+    from app.modules.finance.models import FinanceTransaction
+    if asset.purchase_recorded_at is not None:
+        return True
+    if await asset_has_capital_links(db, org_id, asset.id):
+        return True
+    return (await db.execute(select(func.count()).select_from(FinanceTransaction).where(
+        FinanceTransaction.organization_id == org_id, FinanceTransaction.reference_type == "asset",
+        FinanceTransaction.reference_id == asset.id))).scalar_one() > 0
+
+
+async def _ensure_references_belong_to_org(db: AsyncSession, org_id: uuid.UUID, changes: dict) -> None:
+    """A farm, location or supplier picked for an asset must be this organisation's own."""
+    from app.modules.farm.models import Branch, Farm, Location
+    from app.modules.procurement.models import Supplier
+    if changes.get("assigned_farm_id") is not None:
+        if (await db.execute(select(Farm.id).where(Farm.id == changes["assigned_farm_id"], Farm.organization_id == org_id))).first() is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Farm not found")
+    if changes.get("assigned_location_id") is not None:
+        found = (await db.execute(select(Location.id).join(Branch, Branch.id == Location.branch_id).join(Farm, Farm.id == Branch.farm_id)
+                                  .where(Location.id == changes["assigned_location_id"], Farm.organization_id == org_id))).first()
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Location not found")
+    if changes.get("supplier_id") is not None:
+        if (await db.execute(select(Supplier.id).where(Supplier.id == changes["supplier_id"], Supplier.organization_id == org_id))).first() is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Supplier not found")
+
+
 async def update_asset(
-    db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, req: schemas.AssetUpdate,
+    db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, req: schemas.AssetUpdate, user_id: uuid.UUID | None = None,
 ) -> schemas.AssetOut:
-    asset = await get_asset(db, org_id, asset_id)
+    asset = (await db.execute(select(Asset).where(Asset.id == asset_id, Asset.organization_id == org_id).with_for_update())).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Asset not found")
     changes = req.model_dump(exclude_unset=True)
     new_status = changes.get("status")
     if new_status is not None and asset.status == "reserved":
         raise HTTPException(status.HTTP_409_CONFLICT, "This asset is held by a shop order - cancel or complete the order first")
+    changed = {f: v for f, v in changes.items() if not _same(getattr(asset, f), v)}
+
+    # ---- guards -------------------------------------------------------------------------------------------------
+    if asset.status == "disposed" and any(f in changed for f in _FINANCIAL_FIELDS):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "This asset has been disposed of, so its cost, acquisition date and depreciation settings are frozen - "
+                            "the gain or loss on the disposal was worked out from them")
+    if any(f in changed for f in _BOOKED_FIELDS) and await _purchase_is_in_finance(db, org_id, asset):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "This asset's purchase is already in Finance, and the ledger cannot be altered, so its acquisition cost and "
+                            "date are locked. You can still change the useful life and salvage value")
+    if "asset_number" in changed:
+        taken = (await db.execute(select(func.count()).select_from(Asset).where(
+            Asset.organization_id == org_id, func.lower(Asset.asset_number) == changed["asset_number"].lower(), Asset.id != asset.id))).scalar_one()
+        if taken:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Another asset already has the number {changed['asset_number']}")
+    await _ensure_references_belong_to_org(db, org_id, changed)
+
+    # ---- apply --------------------------------------------------------------------------------------------------
+    before = {f: getattr(asset, f) for f in changed}
     if new_status is not None and asset.status == "for_sale" and new_status != "for_sale":
         await _deactivate_listings(db, asset.id)            # no longer for sale, so it must come off the shop
-    for field, value in changes.items():
+    for field, value in changed.items():
         setattr(asset, field, value)
     if new_status == "disposed" and asset.disposed_on is None:
         asset.disposed_on = date.today()                    # set by hand: no sale price, so use "Dispose" to record how
+    if changed:
+        add_audit(db, org_id, user_id, "asset.update", "asset", asset.id, before, {f: getattr(asset, f) for f in changed})
     await db.commit()
     await db.refresh(asset)
     return _to_out(asset)
+
+
+async def delete_asset(db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, user_id: uuid.UUID | None = None) -> None:
+    """Remove an asset entered by mistake or never used. Refused while anything else depends on it: its purchase or sale in
+    Finance (the ledger is permanent), fuel logs, shop listings or orders, or a disposal on record."""
+    from app.modules.commerce.models import Listing, OrderItem
+    from app.modules.finance.models import FinanceAssetLink
+    from app.modules.fuel.models import FuelLog
+
+    asset = (await db.execute(select(Asset).where(Asset.id == asset_id, Asset.organization_id == org_id).with_for_update())).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Asset not found")
+    if asset.status == "reserved":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This asset is held by a shop order - cancel or complete the order first")
+    if asset.status == "disposed" or asset.disposed_on is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A disposed asset stays on file as history, so it cannot be deleted")
+    if await _purchase_is_in_finance(db, org_id, asset):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "This asset's purchase is in Finance, and the ledger is permanent, so the asset cannot be deleted. "
+                            "If it is no longer owned, use Dispose instead")
+    if (await db.execute(select(func.count()).select_from(FinanceAssetLink).where(FinanceAssetLink.asset_id == asset.id))).scalar_one():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Finance expenses have been linked to this asset, so it cannot be deleted. Use Dispose instead")
+    fuel = (await db.execute(select(func.count()).select_from(FuelLog).where(FuelLog.asset_id == asset.id))).scalar_one()
+    if fuel:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{fuel} fuel log(s) are recorded against this asset, so it cannot be deleted")
+    shop = ((await db.execute(select(func.count()).select_from(Listing).where(Listing.asset_id == asset.id))).scalar_one()
+            + (await db.execute(select(func.count()).select_from(OrderItem).where(OrderItem.asset_id == asset.id))).scalar_one())
+    if shop:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This asset has been offered or ordered through the shop, so it is kept on file and cannot be deleted")
+
+    snapshot = _to_out(asset).model_dump(mode="json")
+    snapshot["maintenance_records"] = [
+        {"type": r.maintenance_type, "date": r.maintenance_date.isoformat(), "description": r.description,
+         "cost": str(r.cost) if r.cost is not None else None, "performed_by": r.performed_by} for r in asset.maintenance_records]
+    add_audit(db, org_id, user_id, "asset.delete", "asset", asset.id, before=snapshot)
+    await db.delete(asset)                                   # its maintenance log goes with it (the snapshot above keeps a copy)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Other records still depend on this asset, so it cannot be deleted")
 
 
 async def _deactivate_listings(db: AsyncSession, asset_id: uuid.UUID) -> None:
@@ -254,3 +365,39 @@ async def list_maintenance_records(
 ) -> list[AssetMaintenanceRecord]:
     asset = await get_asset(db, org_id, asset_id)
     return list(asset.maintenance_records)
+
+
+async def _get_maintenance_record(db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, record_id: uuid.UUID) -> AssetMaintenanceRecord:
+    asset = await get_asset(db, org_id, asset_id)  # 404s if not in this org
+    record = (await db.execute(select(AssetMaintenanceRecord).where(
+        AssetMaintenanceRecord.id == record_id, AssetMaintenanceRecord.asset_id == asset.id))).scalar_one_or_none()
+    if not record:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Maintenance record not found")
+    return record
+
+
+async def update_maintenance_record(
+    db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, record_id: uuid.UUID,
+    req: schemas.MaintenanceRecordUpdate, user_id: uuid.UUID | None = None,
+) -> AssetMaintenanceRecord:
+    record = await _get_maintenance_record(db, org_id, asset_id, record_id)
+    changed = {f: v for f, v in req.model_dump(exclude_unset=True).items() if not _same(getattr(record, f), v)}
+    if changed:
+        before = {f: getattr(record, f) for f in changed}
+        for field, value in changed.items():
+            setattr(record, field, value)
+        add_audit(db, org_id, user_id, "asset.maintenance.update", "asset_maintenance_record", record.id, before, changed)
+    await db.commit()
+    await db.refresh(record)
+    return record
+
+
+async def delete_maintenance_record(
+    db: AsyncSession, org_id: uuid.UUID, asset_id: uuid.UUID, record_id: uuid.UUID, user_id: uuid.UUID | None = None,
+) -> None:
+    record = await _get_maintenance_record(db, org_id, asset_id, record_id)
+    add_audit(db, org_id, user_id, "asset.maintenance.delete", "asset_maintenance_record", record.id, before={
+        "asset_id": record.asset_id, "type": record.maintenance_type, "date": record.maintenance_date, "description": record.description,
+        "cost": record.cost, "performed_by": record.performed_by, "next_due_date": record.next_due_date})
+    await db.delete(record)
+    await db.commit()

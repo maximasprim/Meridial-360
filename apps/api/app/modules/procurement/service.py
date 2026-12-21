@@ -3,7 +3,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import publish
@@ -14,7 +15,8 @@ from app.modules.procurement import schemas
 from app.modules.inventory import schemas as inventory_schemas
 from app.modules.finance.models import FinanceTransaction
 from app.modules.inventory.service import record_movement as record_stock_movement
-from app.modules.cycles.deps import CycleSel, apply_col, ensure_writable
+from app.modules.cycles.deps import CycleSel, apply_col, ensure_writable, get_cycle
+from app.modules.identity.audit_trail import add_audit
 
 # Spec §26: REQUEST -> APPROVAL -> PURCHASE ORDER -> RECEIVED -> INVOICED -> PAID.
 # Same shape as commerce._ORDER_TRANSITIONS / livestock._ALLOWED_TRANSITIONS:
@@ -65,14 +67,43 @@ async def list_suppliers(
 
 
 async def update_supplier(
-    db: AsyncSession, org_id: uuid.UUID, supplier_id: uuid.UUID, req: schemas.SupplierUpdate,
+    db: AsyncSession, org_id: uuid.UUID, supplier_id: uuid.UUID, req: schemas.SupplierUpdate, user_id: uuid.UUID | None = None,
 ) -> Supplier:
     supplier = await get_supplier(db, org_id, supplier_id)
-    for field, value in req.model_dump(exclude_unset=True).items():
+    changed = {f: v for f, v in req.model_dump(exclude_unset=True).items() if getattr(supplier, f) != v}
+    if changed:
+        add_audit(db, org_id, user_id, "procurement.supplier.update", "supplier", supplier.id,
+                  {f: getattr(supplier, f) for f in changed}, changed)
+    for field, value in changed.items():
         setattr(supplier, field, value)
     await db.commit()
     await db.refresh(supplier)
     return supplier
+
+
+async def delete_supplier(db: AsyncSession, org_id: uuid.UUID, supplier_id: uuid.UUID, user_id: uuid.UUID | None = None) -> None:
+    """Delete a supplier that was never used. One with purchase orders (even deleted ones, which stay on file) or assets pointing at
+    it is refused - mark it inactive instead, which keeps the history intact."""
+    from app.modules.assets.models import Asset
+    supplier = await get_supplier(db, org_id, supplier_id)
+    orders = (await db.execute(select(func.count()).select_from(PurchaseOrder).where(PurchaseOrder.supplier_id == supplier.id))).scalar_one()
+    if orders:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{supplier.name} has {orders} purchase order(s) on file, so it cannot be deleted. Mark the supplier inactive instead")
+    assets = (await db.execute(select(func.count()).select_from(Asset).where(Asset.supplier_id == supplier.id))).scalar_one()
+    if assets:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{assets} asset(s) name {supplier.name} as their supplier. Change those assets first, or mark the supplier inactive instead")
+    add_audit(db, org_id, user_id, "procurement.supplier.delete", "supplier", supplier.id, before={
+        "name": supplier.name, "contact_person": supplier.contact_person, "phone": supplier.phone, "email": supplier.email,
+        "address": supplier.address, "tax_pin": supplier.tax_pin, "products_supplied": supplier.products_supplied,
+        "payment_terms": supplier.payment_terms, "is_active": supplier.is_active, "notes": supplier.notes})
+    await db.delete(supplier)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Other records still depend on this supplier, so it cannot be deleted")
 
 
 # ---- Purchase orders --------------------------------------------------------
@@ -178,7 +209,7 @@ async def create_purchase_order(
 
 async def get_purchase_order(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID) -> PurchaseOrder:
     result = await db.execute(
-        select(PurchaseOrder).where(PurchaseOrder.id == po_id, PurchaseOrder.organization_id == org_id)
+        select(PurchaseOrder).where(PurchaseOrder.id == po_id, PurchaseOrder.organization_id == org_id, PurchaseOrder.voided_at.is_(None))
     )
     po = result.scalar_one_or_none()
     if not po:
@@ -187,7 +218,7 @@ async def get_purchase_order(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UU
 
 
 async def _lock_purchase_order(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID) -> PurchaseOrder:
-    result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id, PurchaseOrder.organization_id == org_id).with_for_update(of=PurchaseOrder))
+    result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id, PurchaseOrder.organization_id == org_id, PurchaseOrder.voided_at.is_(None)).with_for_update(of=PurchaseOrder))
     po = result.scalar_one_or_none()
     if not po:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Purchase order not found")
@@ -224,13 +255,128 @@ async def list_purchase_orders(
     db: AsyncSession, org_id: uuid.UUID, status_filter: str | None = None, supplier_id: uuid.UUID | None = None,
     cycle: CycleSel | None = None,
 ) -> list[schemas.PurchaseOrderOut]:
-    query = apply_col(select(PurchaseOrder).where(PurchaseOrder.organization_id == org_id), PurchaseOrder.production_cycle_id, cycle)
+    query = apply_col(select(PurchaseOrder).where(PurchaseOrder.organization_id == org_id, PurchaseOrder.voided_at.is_(None)), PurchaseOrder.production_cycle_id, cycle)
     if status_filter:
         query = query.where(PurchaseOrder.status == status_filter)
     if supplier_id:
         query = query.where(PurchaseOrder.supplier_id == supplier_id)
     result = await db.execute(query.order_by(PurchaseOrder.created_at.desc()))
     return [_to_out(po) for po in result.scalars().all()]
+
+
+# What each part of an order may still change, by how far it has got. Before goods are received nothing has reached the stock
+# ledger or Finance, so everything can change; after, the lines, supplier and number are what those entries were written from.
+_PRE_RECEIPT = ("requested", "approved", "ordered")
+_ALWAYS_EDITABLE = ("notes", "expected_delivery_date", "order_date")
+_LINE_FIELDS = ("po_number", "supplier_id", "items")
+
+
+async def _ensure_cycle_not_closed(db: AsyncSession, org_id: uuid.UUID, cycle_id: uuid.UUID | None) -> None:
+    if cycle_id is None:
+        return
+    cycle = await get_cycle(db, org_id, cycle_id)
+    if cycle.status == "closed":
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"This order belongs to production cycle '{cycle.name}', which is closed. Reopen it before changing the order")
+
+
+def _po_snapshot(po: PurchaseOrder) -> dict:
+    return {"po_number": po.po_number, "supplier_id": po.supplier_id, "status": po.status, "order_date": po.order_date,
+            "expected_delivery_date": po.expected_delivery_date, "notes": po.notes, "production_cycle_id": po.production_cycle_id,
+            "paid_on": po.paid_on, "payment_method": po.payment_method, "payment_reference": po.payment_reference,
+            "items": [{"inventory_item_id": i.inventory_item_id, "description": i.description, "quantity": i.quantity,
+                       "unit_cost": i.unit_cost, "expense_category": i.expense_category} for i in po.items]}
+
+
+async def update_purchase_order(
+    db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID, user_id: uuid.UUID, req: schemas.PurchaseOrderUpdate,
+) -> schemas.PurchaseOrderOut:
+    po = await _lock_purchase_order(db, org_id, po_id)
+    changes = req.model_dump(exclude_unset=True)
+    await _ensure_cycle_not_closed(db, org_id, po.production_cycle_id)
+    before = _po_snapshot(po)
+
+    changes.pop("items", None)
+    # the lines are dumped on their own with every field present (exclude_unset would drop an omitted inventory link or category)
+    new_items = [i.model_dump() for i in req.items] if req.items is not None else None
+    changed = {f: v for f, v in changes.items() if getattr(po, f) != v}
+    if new_items is not None and [(i["inventory_item_id"], i["description"], Decimal(str(i["quantity"])), Decimal(str(i["unit_cost"])), i["expense_category"]) for i in new_items] \
+            == [(i.inventory_item_id, i.description, Decimal(str(i.quantity)), Decimal(str(i.unit_cost)), i.expense_category) for i in po.items]:
+        new_items = None                                                    # same lines as before: nothing to do
+
+    # ---- what the order's stage allows -----------------------------------------------------------------------------
+    touching_lines = [f for f in _LINE_FIELDS if f in changed or (f == "items" and new_items is not None)]
+    if touching_lines and po.status not in _PRE_RECEIPT:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"This order is '{po.status}', so its lines, supplier and number are locked: they are what the stock and Finance entries were "
+                            "written from" if po.status in ("received", "invoiced", "paid")
+                            else f"This order is '{po.status}' and closed. Only its notes and dates can change")
+    paying = [f for f in ("payment_method", "payment_reference", "paid_on") if f in changed]
+    if paying and po.status != "paid":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Payment details can only be set on an order that has been paid")
+    if "paid_on" in changed and po.finance_posted_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This payment is already in Finance with its date, and the ledger cannot be altered, so the payment date is locked")
+    if "production_cycle_id" in changed:
+        if po.finance_posted_at is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This order's payment is already in Finance under its production cycle, so the cycle is locked")
+        await ensure_writable(db, org_id, changed["production_cycle_id"])
+    if "paid_on" in changed and changed["paid_on"] is not None and changed["paid_on"] > date.today():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The payment date cannot be in the future")
+
+    # ---- references and uniqueness ---------------------------------------------------------------------------------
+    if "supplier_id" in changed:
+        await get_supplier(db, org_id, changed["supplier_id"])            # 404s if it is not this organisation's
+    if "po_number" in changed:
+        taken = (await db.execute(select(func.count()).select_from(PurchaseOrder).where(
+            PurchaseOrder.organization_id == org_id, func.lower(PurchaseOrder.po_number) == changed["po_number"].lower(), PurchaseOrder.id != po.id))).scalar_one()
+        if taken:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Another purchase order already has the number {changed['po_number']}")
+    if new_items is not None:
+        from app.modules.inventory.models import InventoryItem
+        wanted = {i["inventory_item_id"] for i in new_items if i["inventory_item_id"] is not None}
+        if wanted:
+            found = set((await db.execute(select(InventoryItem.id).where(InventoryItem.organization_id == org_id, InventoryItem.id.in_(wanted)))).scalars())
+            if wanted - found:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "One of the stock items on the order was not found")
+
+    # ---- apply -----------------------------------------------------------------------------------------------------
+    for field, value in changed.items():
+        setattr(po, field, value)
+    if new_items is not None:
+        for old in list(po.items):
+            await db.delete(old)
+        await db.flush()
+        for i in new_items:
+            db.add(PurchaseOrderItem(purchase_order_id=po.id, inventory_item_id=i["inventory_item_id"], description=i["description"],
+                                     quantity=i["quantity"], unit_cost=i["unit_cost"], expense_category=i["expense_category"]))
+    if changed or new_items is not None:
+        await db.flush()
+        await db.refresh(po)
+        add_audit(db, org_id, user_id, "procurement.po.update", "purchase_order", po.id, before, _po_snapshot(po))
+    await db.commit()
+    await db.refresh(po)
+    return _to_out(po)
+
+
+async def delete_purchase_order(db: AsyncSession, org_id: uuid.UUID, po_id: uuid.UUID, user_id: uuid.UUID, reason: str | None = None) -> None:
+    """Delete an order that never reached the supplier or the stock room: requested, rejected or cancelled. Its status history is
+    append-only (the database refuses to remove it), so the order is voided - hidden from every list - and a full copy is kept in
+    the audit log. An approved or ordered order has to be cancelled first; a received or paid one is part of the books and stays."""
+    po = await _lock_purchase_order(db, org_id, po_id)
+    if po.status in ("approved", "ordered"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This order is '{po.status}'. Cancel it first, then it can be deleted")
+    if po.status not in ("requested", "rejected", "cancelled"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This order is '{po.status}': goods have been received or it is in the books, so it cannot be deleted")
+    from app.modules.inventory.models import StockMovement
+    if (await db.execute(select(func.count()).select_from(StockMovement).where(StockMovement.organization_id == org_id, StockMovement.reference == po.po_number))).scalar_one():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Stock has been recorded against this order's number, so it cannot be deleted")
+    await _ensure_cycle_not_closed(db, org_id, po.production_cycle_id)
+    snapshot = _po_snapshot(po)
+    po.voided_at, po.voided_by, po.void_reason = datetime.now(timezone.utc), user_id, (reason or None)
+    for line in list(po.items):                    # frees the stock items it named; the lines are kept in the audit entry
+        await db.delete(line)
+    add_audit(db, org_id, user_id, "procurement.po.delete", "purchase_order", po.id, before=snapshot, after={"voided": True, "reason": reason})
+    await db.commit()
 
 
 async def update_status(

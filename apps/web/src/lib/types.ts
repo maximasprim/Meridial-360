@@ -591,6 +591,7 @@ export interface PurchaseOrder {
   total_amount: string;
   items: PurchaseOrderItem[];
   created_at: string;
+  production_cycle_id?: string | null;
   paid_on?: string | null;
   payment_method?: string | null;
   payment_reference?: string | null;

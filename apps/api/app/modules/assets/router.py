@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -49,7 +49,18 @@ async def update_asset(
     user: User = Depends(require_permission("assets.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.update_asset(db, user.organization_id, asset_id, req)
+    return await service.update_asset(db, user.organization_id, asset_id, req, user.id)
+
+
+@router.delete("/{asset_id}", status_code=204)
+async def delete_asset(
+    asset_id: uuid.UUID,
+    user: User = Depends(require_permission("assets.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an asset entered by mistake. Refused (409, with the reason) if Finance, fuel logs, the shop or a disposal depend on it."""
+    await service.delete_asset(db, user.organization_id, asset_id, user.id)
+    return Response(status_code=204)
 
 
 @router.post("/{asset_id}/record-purchase", response_model=schemas.AssetOut)
@@ -90,3 +101,25 @@ async def add_maintenance_record(
     db: AsyncSession = Depends(get_db),
 ):
     return await service.add_maintenance_record(db, user.organization_id, asset_id, req)
+
+
+@router.patch("/{asset_id}/maintenance/{record_id}", response_model=schemas.MaintenanceRecordOut)
+async def update_maintenance_record(
+    asset_id: uuid.UUID,
+    record_id: uuid.UUID,
+    req: schemas.MaintenanceRecordUpdate,
+    user: User = Depends(require_permission("assets.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.update_maintenance_record(db, user.organization_id, asset_id, record_id, req, user.id)
+
+
+@router.delete("/{asset_id}/maintenance/{record_id}", status_code=204)
+async def delete_maintenance_record(
+    asset_id: uuid.UUID,
+    record_id: uuid.UUID,
+    user: User = Depends(require_permission("assets.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.delete_maintenance_record(db, user.organization_id, asset_id, record_id, user.id)
+    return Response(status_code=204)

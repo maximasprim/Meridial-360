@@ -116,7 +116,7 @@ async def _simple(db, org_id, c: ProductionCycle, sel: CycleSel, as_of: date) ->
     from app.modules.procurement.models import PurchaseOrder as PO, PurchaseOrderItem as POI
     po = (await db.execute(select(func.count(func.distinct(PO.id)), func.coalesce(func.sum(POI.quantity * POI.unit_cost), 0))
                            .select_from(PO).join(POI, POI.purchase_order_id == PO.id, isouter=True)
-                           .where(PO.organization_id == org_id, PO.production_cycle_id == sel.id, PO.status != "cancelled"))).one()
+                           .where(PO.organization_id == org_id, PO.production_cycle_id == sel.id, PO.status != "cancelled", PO.voided_at.is_(None)))).one()
     out["procurement"] = {"purchase_orders": po[0], "value": _f(po[1])}
     return out
 

@@ -25,7 +25,7 @@ class SupplierCreate(BaseModel):
 
 
 class SupplierUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=255)
     contact_person: str | None = None
     phone: str | None = None
     email: EmailStr | None = None
@@ -35,6 +35,13 @@ class SupplierUpdate(BaseModel):
     payment_terms: str | None = None
     is_active: bool | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def _required_fields_cannot_be_cleared(self) -> "SupplierUpdate":
+        for name in ("name", "is_active"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name.replace('_', ' ').capitalize()} cannot be empty")
+        return self
 
 
 class SupplierOut(BaseModel):
@@ -88,6 +95,35 @@ class PurchaseOrderCreate(BaseModel):
     notes: str | None = None
     items: list[PurchaseOrderItemCreate] = Field(min_length=1)
     production_cycle_id: uuid.UUID | None = None
+
+
+class PurchaseOrderUpdate(BaseModel):
+    """Correct a purchase order. What can change depends on how far the order has got (see service.update_purchase_order):
+    lines, supplier and number only before goods are received; notes and dates always; payment details once paid."""
+    po_number: str | None = Field(default=None, min_length=1, max_length=32)
+    supplier_id: uuid.UUID | None = None
+    order_date: date | None = None
+    expected_delivery_date: date | None = None
+    notes: str | None = Field(default=None, max_length=255)
+    production_cycle_id: uuid.UUID | None = None
+    paid_on: date | None = None
+    payment_method: str | None = Field(default=None, pattern=PAYMENT_METHOD_PATTERN)
+    payment_reference: str | None = Field(default=None, max_length=64)
+    items: list[PurchaseOrderItemCreate] | None = Field(default=None, min_length=1)
+
+    @field_validator("po_number", "payment_reference", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @model_validator(mode="after")
+    def _required_fields_cannot_be_cleared(self) -> "PurchaseOrderUpdate":
+        for name in ("po_number", "supplier_id", "items"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name.replace('_', ' ').capitalize()} cannot be empty")
+        if "po_number" in self.model_fields_set and not self.po_number:
+            raise ValueError("Po number cannot be empty")
+        return self
 
 
 class PurchaseOrderStatusUpdate(BaseModel):

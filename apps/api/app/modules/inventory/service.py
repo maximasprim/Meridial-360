@@ -4,11 +4,13 @@ from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import publish
 from app.modules.inventory.models import InventoryItem, StockMovement, IN_TYPES, OUT_TYPES
 from app.modules.inventory import schemas
+from app.modules.identity.audit_trail import add_audit
 from app.modules.cycles import resolve as cyc_resolve
 from app.modules.cycles.deps import CycleSel
 
@@ -29,6 +31,105 @@ async def get_item(db: AsyncSession, org_id: uuid.UUID, item_id: uuid.UUID) -> I
     if not item:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Inventory item not found")
     return item
+
+
+def _out(item: InventoryItem, stock: Decimal) -> schemas.InventoryItemOut:
+    return schemas.InventoryItemOut(
+        id=item.id, organization_id=item.organization_id, farm_id=item.farm_id, name=item.name, category=item.category, unit=item.unit,
+        reorder_level=item.reorder_level, allow_negative_stock=item.allow_negative_stock, notes=item.notes, current_stock=stock,
+    )
+
+
+def _finance_class(category: str) -> str:
+    from app.modules.inventory.taxonomy import FINANCE_CATEGORY_FOR_ITEM
+    return FINANCE_CATEGORY_FOR_ITEM.get(category, "other_expense")
+
+
+async def update_item(
+    db: AsyncSession, org_id: uuid.UUID, item_id: uuid.UUID, req: schemas.InventoryItemUpdate, user_id: uuid.UUID | None = None,
+) -> schemas.InventoryItemOut:
+    """Correct any detail of a stock item. Its movements are a permanent ledger, so what they would be mis-described by is refused:
+    a different unit once there is stock history, a category that books to a different Finance category once usage has been booked,
+    and switching off negative stock while the balance is below zero."""
+    from app.modules.finance.models import FinanceStockLink
+    item = (await db.execute(select(InventoryItem).where(InventoryItem.id == item_id, InventoryItem.organization_id == org_id).with_for_update())).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Inventory item not found")
+    changes = req.model_dump(exclude_unset=True)
+    changed = {f: v for f, v in changes.items() if not _same_value(getattr(item, f), v)}
+
+    movements = (await db.execute(select(func.count()).select_from(StockMovement).where(StockMovement.item_id == item.id))).scalar_one()
+    if "unit" in changed and movements:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{item.name} has {movements} stock movement(s) recorded in {item.unit}. Changing the unit would silently change what those "
+                            "quantities mean, so it is locked. Create a new item in the new unit instead")
+    if "category" in changed:
+        old_class, new_class = _finance_class(item.category), _finance_class(changed["category"])
+        if old_class != new_class:
+            booked = (await db.execute(select(func.count()).select_from(FinanceStockLink).join(StockMovement, StockMovement.id == FinanceStockLink.stock_movement_id)
+                                       .where(StockMovement.item_id == item.id))).scalar_one()
+            if booked:
+                raise HTTPException(status.HTTP_409_CONFLICT,
+                                    f"Using this item has already been booked to Finance as {old_class.replace('_', ' ')}, and the ledger cannot be altered. "
+                                    "Pick a category that books the same way, or create a new item")
+            from app.modules.advisor.models import FeedNutrient
+            if old_class == "feed" and (await db.execute(select(func.count()).select_from(FeedNutrient).where(FeedNutrient.inventory_item_id == item.id))).scalar_one():
+                raise HTTPException(status.HTTP_409_CONFLICT, "This item is linked to an entry in the Advisor's feed library, so it has to stay a feed. Unlink it there first")
+    if changed.get("allow_negative_stock") is False and item.allow_negative_stock:
+        balance = await current_stock(db, item.id)
+        if balance < 0:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"The balance is {balance}, which is below zero. Bring the stock back up (an adjustment) before switching negative stock off")
+    if changed.get("farm_id") is not None:
+        from app.modules.farm.models import Farm
+        if (await db.execute(select(Farm.id).where(Farm.id == changed["farm_id"], Farm.organization_id == org_id))).first() is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Farm not found")
+
+    before = {f: getattr(item, f) for f in changed}
+    for field, value in changed.items():
+        setattr(item, field, value)
+    if changed:
+        add_audit(db, org_id, user_id, "inventory.item.update", "inventory_item", item.id, before, changed)
+    await db.commit()
+    await db.refresh(item)
+    return _out(item, await current_stock(db, item.id))
+
+
+def _same_value(old, new) -> bool:
+    if old is None or new is None:
+        return old is None and new is None
+    if isinstance(old, bool) or isinstance(new, bool):
+        return old == new
+    if isinstance(old, (int, float, Decimal)) or isinstance(new, (int, float, Decimal)):
+        return Decimal(str(old)) == Decimal(str(new))
+    return old == new
+
+
+async def delete_item(db: AsyncSession, org_id: uuid.UUID, item_id: uuid.UUID, user_id: uuid.UUID | None = None) -> None:
+    """Delete a stock item that was set up by mistake. An item with ANY stock movement can never be deleted: the stock ledger is
+    permanent (the database refuses to alter it), and the valuation, Finance and cycle reports are built from it."""
+    from app.modules.advisor.models import FeedNutrient
+    from app.modules.procurement.models import PurchaseOrderItem
+    item = (await db.execute(select(InventoryItem).where(InventoryItem.id == item_id, InventoryItem.organization_id == org_id).with_for_update())).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Inventory item not found")
+    movements = (await db.execute(select(func.count()).select_from(StockMovement).where(StockMovement.item_id == item.id))).scalar_one()
+    if movements:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"{item.name} has {movements} stock movement(s). The stock ledger is permanent, so an item with history cannot be deleted. "
+                            "If you no longer use it, set its reorder level to 0 and leave it at zero stock")
+    po_lines = (await db.execute(select(func.count()).select_from(PurchaseOrderItem).where(PurchaseOrderItem.inventory_item_id == item.id))).scalar_one()
+    if po_lines:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{item.name} is on {po_lines} purchase order line(s). Remove it from those orders (or delete the orders) first")
+    if (await db.execute(select(func.count()).select_from(FeedNutrient).where(FeedNutrient.inventory_item_id == item.id))).scalar_one():
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{item.name} is linked to the Advisor's feed library. Unlink it there first")
+    add_audit(db, org_id, user_id, "inventory.item.delete", "inventory_item", item.id,
+              before=_out(item, Decimal("0")).model_dump(mode="json"))
+    await db.delete(item)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Other records still depend on this item, so it cannot be deleted")
 
 
 async def current_stock(db: AsyncSession, item_id: uuid.UUID) -> Decimal:
