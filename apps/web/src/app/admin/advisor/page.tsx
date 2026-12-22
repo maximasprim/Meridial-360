@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { clsx } from "clsx";
 import { AdminShell } from "@/components/admin-shell";
 import { AskPanel, HistoryPanel, SettingsPanel } from "@/components/advisor-misc";
@@ -12,6 +12,12 @@ type Tab = (typeof TABS)[number];
 
 export default function AdvisorPage() {
   const [tab, setTab] = useState<Tab>("Today");
+  // /admin/advisor?tab=ask opens straight on that tab (the floating chat's "open the full page" button uses it)
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab")?.toLowerCase();
+    const match = TABS.find((t) => t.toLowerCase() === wanted);
+    if (match) setTab(match);
+  }, []);
   return (
     <AdminShell>
       <div className="mb-3">

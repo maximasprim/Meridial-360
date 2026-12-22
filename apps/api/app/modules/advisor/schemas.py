@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import field_validator, BaseModel, ConfigDict, Field, model_validator
 
 KIND_PATTERN = "^(forage|concentrate|by_product|mineral|other)$"
 
@@ -227,3 +227,35 @@ class RationNarrative(BaseModel):
     feeding_tips: list[str] = Field(default_factory=list)
     watch_outs: list[str] = Field(default_factory=list)
     questions_for_nutritionist: list[str] = Field(default_factory=list)
+
+
+# ------------------------------------------------------------------------------------------------------ the running chat
+class ChatSendIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Type a question first")
+        return v
+
+
+class ChatMessageOut(BaseModel):
+    id: uuid.UUID
+    seq: int
+    role: str
+    text: str
+    tools_used: list[str] = Field(default_factory=list)
+    created_at: datetime
+
+
+class ChatPageOut(BaseModel):
+    messages: list[ChatMessageOut]            # oldest first
+    has_more: bool                            # there are earlier messages: ask again with before=<the first seq>
+
+
+class ChatSendOut(BaseModel):
+    user: ChatMessageOut
+    assistant: ChatMessageOut

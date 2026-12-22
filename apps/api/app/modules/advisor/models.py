@@ -7,7 +7,7 @@ was done about it.
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, SmallInteger, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Identity, Index, Integer, Numeric, SmallInteger, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -67,6 +67,26 @@ class AIRecommendation(Base, UUIDPKMixin):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AIChatMessage(Base, UUIDPKMixin):
+    """One message in a person's own, private conversation with the advisor (the chat on the Ask tab and the floating chat).
+
+    Every user has one running thread, like a chat with a contact. The newest messages are what the advisor is shown as its memory of
+    the conversation. Messages are saved in pairs - a question and its answer - and only once the answer exists, so a failed
+    attempt leaves nothing behind. `seq` is a database identity, giving a strict order and a stable cursor for paging back.
+    The answer is also logged in `ai_recommendations` (the History tab) exactly as an answer from /ask always was."""
+    __tablename__ = "ai_chat_messages"
+    __table_args__ = (Index("ix_ai_chat_messages_thread", "organization_id", "user_id", "seq"),)
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), index=True)
+    role: Mapped[str] = mapped_column(String(9))                           # user | assistant
+    content: Mapped[str] = mapped_column(Text)
+    tools_used: Mapped[list] = mapped_column(JSONB, default=list)          # which records the answer looked at (assistant messages)
+    recommendation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 FEED_KINDS = ("forage", "concentrate", "by_product", "mineral", "other")

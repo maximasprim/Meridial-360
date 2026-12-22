@@ -1,5 +1,11 @@
 // Types for the Advisor endpoints (api: /api/v1/advisor/...). Numbers arrive as JSON numbers; money is KES.
 
+import type { ChatMessage } from "./chat-format";
+export type { ChatMessage };
+/** One page of the running chat, oldest first; `has_more` means earlier messages exist (ask again with before=<first seq>). */
+export interface ChatPage { messages: ChatMessage[]; has_more: boolean }
+export interface ChatSendResponse { user: ChatMessage; assistant: ChatMessage }
+
 export interface AdvisorStatus {
   provider: string; model: string; provider_configured: boolean; org_enabled: boolean; can_use_ai: boolean; unavailable_reason: string | null;
   usage: { requests_today: number; tokens_month: number; daily_request_cap: number; monthly_token_cap: number };

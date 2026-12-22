@@ -186,15 +186,22 @@ class GeminiProvider:
             raise AIError("The AI assistant has no API key configured on this server.")
         body = self.build_request(system, history, tools, response_schema, max_output_tokens, temperature)
         headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
-        deadline = (time.monotonic() + self.total_timeout) if self.total_timeout else None
+        start = time.monotonic()
+        deadline = (start + self.total_timeout) if self.total_timeout else None
+        # Fall back only if: one is configured and is a different model, and the conversation has no replayed model
+        # turns (their thought signatures belong to the model that wrote them; another model may reject them).
+        fb = self.fallback_model
+        fallback_possible = bool(fb and fb != self._active_model and not any(t.raw for t in history))
+        primary_deadline = deadline
+        if fallback_possible and deadline is not None:
+            primary_deadline = start + (deadline - start) * 0.5         # the main model gets half the time; the rest is kept for the fallback
         try:
-            return await self._call_model(self._active_model, body, headers, self.retries, deadline)
+            # With a fallback available, don't keep retrying a model that is hanging or overloaded: switch straight away.
+            return await self._call_model(self._active_model, body, headers, self.retries, primary_deadline, switch_on_overload=fallback_possible)
         except AIError as primary_err:
-            fb = self.fallback_model
-            # Fall back only if: one is configured and is a different model, the failure was the service struggling (not a
-            # bad key/request), there is time left, and the conversation has no replayed model turns (their thought
-            # signatures belong to the model that wrote them and another model may reject them).
-            if not (fb and fb != self._active_model and primary_err.fallback_ok and not any(t.raw for t in history)):
+            if not (fallback_possible and primary_err.fallback_ok):
+                if primary_err.fallback_ok and not fb:
+                    logger.warning("AI model %s is unavailable and no fallback is configured (set AI_FALLBACK_MODEL to enable one)", self._active_model)
                 raise
             if deadline is not None and deadline - time.monotonic() < 3:
                 raise
@@ -213,7 +220,8 @@ class GeminiProvider:
             t = max(1.0, min(t, deadline - time.monotonic()))        # never let one attempt run past the overall limit
         return httpx.Timeout(t, connect=min(10.0, t))
 
-    async def _call_model(self, model: str, body: dict, headers: dict, retries: int, deadline: float | None) -> ProviderResult:
+    async def _call_model(self, model: str, body: dict, headers: dict, retries: int, deadline: float | None,
+                          switch_on_overload: bool = False) -> ProviderResult:
         url = f"{self.base_url}/models/{model}:generateContent"
         last: AIError | None = None
         for attempt in range(retries + 1):
@@ -236,6 +244,8 @@ class GeminiProvider:
                     last = self._http_error(resp.status_code)
                     if not last.retryable:
                         raise last
+            if switch_on_overload and last is not None and last.fallback_ok:
+                break                                                 # overloaded/hung: the caller will try the fallback model instead
             if attempt < retries:
                 delay = self.backoff * (2 ** attempt)
                 delay += delay * random.random() * 0.25               # a little jitter so retries don't all land together

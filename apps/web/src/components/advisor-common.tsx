@@ -7,8 +7,8 @@ import type { AdvisorStatus, Severity } from "@/lib/advisor-types";
 
 export const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
-export function useAdvisorStatus() {
-  return useQuery<AdvisorStatus>({ queryKey: ["advisor-status"], queryFn: () => apiFetch<AdvisorStatus>("/api/v1/advisor/status"), staleTime: 30_000 });
+export function useAdvisorStatus(options?: { enabled?: boolean }) {
+  return useQuery<AdvisorStatus>({ queryKey: ["advisor-status"], queryFn: () => apiFetch<AdvisorStatus>("/api/v1/advisor/status"), staleTime: 30_000, enabled: options?.enabled ?? true });
 }
 
 const SEVERITY_STYLE: Record<Severity, string> = {

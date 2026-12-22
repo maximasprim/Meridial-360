@@ -42,6 +42,7 @@ export function clearTokens() {
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(ME_CACHE_KEY);   // the cached profile must not outlive the session
+  localStorage.removeItem("farm.advisor_available");   // lib/advisor-availability.ts: last known "is the AI on" answer
   localStorage.removeItem("farm.last_activity");     // inactivity clock (lib/use-idle-logout.ts): a new login starts fresh
   localStorage.removeItem("farm.last_keepalive");
 }

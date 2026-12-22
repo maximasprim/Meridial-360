@@ -2,67 +2,25 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { clsx } from "clsx";
 import { Can } from "@/components/can";
 import { Card, Button, Select, Input, ErrorState, EmptyState } from "@/components/ui";
-import { AiNotice, Pill, errMsg, useAdvisorStatus } from "@/components/advisor-common";
+import { AdvisorChat } from "@/components/advisor-chat";
+import { Pill, errMsg, useAdvisorStatus } from "@/components/advisor-common";
 import { apiFetch } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import type { AskResponse, Recommendation } from "@/lib/advisor-types";
+import { useMe } from "@/lib/use-auth";
+import type { Recommendation } from "@/lib/advisor-types";
 
 // ----------------------------------------------------------------------------------------------------- ask
-const SUGGESTIONS = ["Which animals are furthest behind target, and by how much?", "Will my feed last the week?", "How did my milk production change over the last two weeks?",
-  "What are my biggest expenses this month?", "Who owes me the most money?"];
-
+/** The Ask tab: a running chat with the advisor (see advisor-chat.tsx). The conversation is kept for each person and the advisor remembers it. */
 export function AskPanel() {
-  const status = useAdvisorStatus();
-  const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string; tools?: string[] }[]>([]);
-  const [question, setQuestion] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const ask = useMutation({
-    mutationFn: (q: string) => apiFetch<AskResponse>("/api/v1/advisor/ask", {
-      method: "POST", body: JSON.stringify({ question: q, history: messages.slice(-10).map((m) => ({ role: m.role, text: m.text })) }),
-    }),
-    onSuccess: (r) => { setMessages((m) => [...m, { role: "assistant", text: r.answer, tools: r.tools_used }]); setError(null); },
-    onError: (e) => setError(errMsg(e, "The assistant could not answer right now.")),
-  });
-  const send = (q: string) => {
-    if (!q.trim() || ask.isPending) return;
-    setMessages((m) => [...m, { role: "user", text: q.trim() }]);
-    setQuestion("");
-    ask.mutate(q.trim());
-  };
-  const off = !status.data?.can_use_ai;
-  return (
-    <div className="space-y-4">
-      <AiNotice status={status.data} />
-      <Card>
-        <p className="mb-3 text-xs text-muted">Ask about your farm in plain words. The assistant looks at your records, only the parts you are allowed to see. It gives advice to consider, does not diagnose illness, and changes nothing.</p>
-        <div className="mb-3 max-h-[28rem] space-y-3 overflow-y-auto">
-          {messages.length === 0 && (
-            <div className="flex flex-wrap gap-2">{SUGGESTIONS.map((s) => (
-              <button key={s} disabled={off} onClick={() => send(s)} className="rounded-full border border-hairline px-3 py-1 text-xs text-muted hover:text-ink disabled:opacity-50">{s}</button>
-            ))}</div>
-          )}
-          {messages.map((m, i) => (
-            <div key={i} className={clsx("rounded-md px-3 py-2 text-sm", m.role === "user" ? "ml-10 bg-forest/10" : "mr-10 border border-hairline bg-white/60")}>
-              <p className="whitespace-pre-wrap">{m.text}</p>
-              {m.tools && m.tools.length > 0 && <p className="mt-1 text-xs text-muted">Looked at: {[...new Set(m.tools)].map((t) => t.replace(/_/g, " ").replace(/^get /, "")).join(", ")}</p>}
-            </div>
-          ))}
-          {ask.isPending && <p className="text-sm text-muted">Looking at your records…</p>}
-        </div>
-        {error && <div className="mb-3"><ErrorState message={error} /></div>}
-        <Can permission="advisor.run">
-          <form onSubmit={(e) => { e.preventDefault(); send(question); }} className="flex gap-2">
-            <input className="flex-1 rounded-md border border-hairline bg-paper px-3 py-2 text-sm" placeholder="Ask a question about your farm…" maxLength={1000} value={question} disabled={off}
-              onChange={(e) => setQuestion(e.target.value)} aria-label="Your question" />
-            <Button type="submit" disabled={off || ask.isPending || question.trim().length < 2}>Ask</Button>
-          </form>
-        </Can>
-      </Card>
-    </div>
-  );
+  // Wait for the loaded permission list (useCan treats "not loaded yet" as allowed, which would fire a request the server then refuses).
+  const permissions = useMe().data?.permissions;
+  if (!permissions) return <Card><p className="text-sm text-muted">Loading…</p></Card>;
+  if (!permissions.includes("advisor.run")) {
+    return <Card><p className="text-sm text-muted">Your role can read the Advisor&apos;s insights and rations, but cannot ask it questions. A farm owner can change that under Roles.</p></Card>;
+  }
+  return <AdvisorChat variant="page" />;
 }
 
 // --------------------------------------------------------------------------------------------------- history

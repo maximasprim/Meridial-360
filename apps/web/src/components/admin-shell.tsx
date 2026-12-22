@@ -11,6 +11,7 @@ import { canAccessPath, firstAccessiblePath } from "@/lib/permissions";
 import { hrNavTarget, isHrPath } from "@/lib/hr-nav";
 import { HrTabs } from "@/components/hr-tabs";
 import { useCatalog } from "@/lib/use-catalog";
+import { AdvisorFab } from "@/components/advisor-fab";
 import { ShellFrame } from "@/components/shell-frame";
 import { CycleProvider } from "@/lib/cycle-context";
 import { CycleBanner, CycleSelector } from "@/components/cycle-selector";
@@ -185,6 +186,7 @@ function AdminShellFrame({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
       )}
+      {allowed && !pageHidden && <AdvisorFab hidden={moduleOff("/admin/advisor")} />}
     </ShellFrame>
     </CycleProvider>
   );

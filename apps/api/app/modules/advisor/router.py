@@ -1,13 +1,13 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.modules.advisor import insights, nutrition, schemas, service, tools
+from app.modules.advisor import chat, insights, nutrition, schemas, service, tools
 from app.modules.advisor.models import AIRecommendation, FeedNutrient, RationProfile
 from app.modules.advisor.providers import AIError, Turn, get_provider, provider_configured
 from app.modules.identity.deps import require_permission
@@ -74,6 +74,27 @@ async def explain_finding(req: schemas.ExplainIn, user: User = Depends(require_p
 @router.post("/ask")
 async def ask_question(req: schemas.AskIn, user: User = Depends(require_permission("advisor.run")), db: AsyncSession = Depends(get_db)):
     return await service.ask(db, await _ctx(db, user), req.question, req.history)
+
+
+# ---------------------------------------------------------------------------------------- the running chat (Ask tab, floating chat)
+@router.get("/chat", response_model=schemas.ChatPageOut)
+async def chat_history(limit: int = Query(30, ge=1, le=100), before: int | None = Query(None, ge=1, description="seq of the oldest message already loaded"),
+                       user: User = Depends(require_permission("advisor.run")), db: AsyncSession = Depends(get_db)):
+    """This person's own conversation with the advisor, newest page first-loaded, oldest-first within the page. Nobody else can read it."""
+    return await chat.history(db, user.organization_id, user.id, limit, before)
+
+
+@router.post("/chat", response_model=schemas.ChatSendOut)
+async def chat_send(req: schemas.ChatSendIn, user: User = Depends(require_permission("advisor.run")), db: AsyncSession = Depends(get_db)):
+    """Send a message: the advisor answers (seeing the recent conversation as its memory) and both are saved. Nothing is saved if it fails."""
+    return await chat.send(db, await _ctx(db, user), req.text)
+
+
+@router.delete("/chat", status_code=204)
+async def chat_clear(user: User = Depends(require_permission("advisor.run")), db: AsyncSession = Depends(get_db)):
+    """Clear this person's conversation. The advisor starts the next one with no memory of it."""
+    await chat.clear(db, user.organization_id, user.id)
+    return Response(status_code=204)
 
 
 @router.post("/draft")
