@@ -63,19 +63,51 @@ export function toolsLabel(tools: string[]): string {
 }
 
 // ------------------------------------------------------------------------------------- formatting an answer
+export interface ListItem { text: string; sub?: ListBlock }
+export interface ListBlock { type: "ul" | "ol"; items: ListItem[] }
 export type Block =
   | { type: "p"; text: string }
-  | { type: "ul"; items: string[] }
-  | { type: "ol"; items: string[] }
+  | ListBlock
   | { type: "table"; header: string[]; rows: string[][] };
 
-const BULLET = /^\s*(?:[-*•])\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
+export const isList = (b: Block): b is ListBlock => b.type === "ul" || b.type === "ol";
+
+const LIST_LINE = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+const indentOf = (spaces: string) => spaces.replace(/\t/g, "    ").length;
+const kindOf = (marker: string): "ul" | "ol" => (/^\d/.test(marker) ? "ol" : "ul");
 
-/** Splits an answer into paragraphs, bullet and numbered lists, and tables. Anything it does not recognise stays a paragraph. */
+/**
+ * Reads a list starting at lines[start], following the indentation: a more indented line becomes a sub-list of the item above it,
+ * a less indented one closes it. Returns where the list ended. A change between bullets and numbers at the top level ends the list.
+ */
+function readList(lines: string[], start: number): { block: ListBlock; next: number } {
+  const first = LIST_LINE.exec(lines[start])!;
+  const root: ListBlock = { type: kindOf(first[2]), items: [] };
+  const stack: { indent: number; list: ListBlock }[] = [{ indent: indentOf(first[1]), list: root }];
+  let i = start;
+  for (; i < lines.length; i++) {
+    const m = LIST_LINE.exec(lines[i]);
+    if (!m) break;
+    const indent = indentOf(m[1]);
+    const kind = kindOf(m[2]);
+    while (stack.length > 1 && indent < stack[stack.length - 1].indent) stack.pop();          // a shallower line closes the deeper lists
+    const top = stack[stack.length - 1];
+    if (indent > top.indent && top.list.items.length > 0) {                                      // deeper than the current level: a sub-list
+      const parent = top.list.items[top.list.items.length - 1];
+      parent.sub = { type: kind, items: [{ text: m[3] }] };
+      stack.push({ indent, list: parent.sub });
+      continue;
+    }
+    if (stack.length === 1 && kind !== root.type) break;                                         // top level switched bullets <-> numbers
+    top.list.items.push({ text: m[3] });
+  }
+  return { block: root, next: i };
+}
+
+/** Splits an answer into paragraphs, (nested) bullet and numbered lists, and tables. Anything it does not recognise stays a paragraph. */
 export function parseBlocks(text: string): Block[] {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
@@ -94,20 +126,11 @@ export function parseBlocks(text: string): Block[] {
       blocks.push({ type: "table", header, rows });
       continue;
     }
-    const bullet = BULLET.exec(line);
-    const numbered = bullet ? null : NUMBERED.exec(line);
-    if (bullet || numbered) {
+    if (LIST_LINE.test(line)) {
       flush();
-      const type = bullet ? "ul" : "ol";
-      const items: string[] = [];
-      while (i < lines.length) {
-        const m = (type === "ul" ? BULLET : NUMBERED).exec(lines[i]);
-        if (!m) break;
-        items.push(m[1]);
-        i++;
-      }
-      i--;
-      blocks.push({ type, items });
+      const { block, next } = readList(lines, i);
+      blocks.push(block);
+      i = next - 1;
       continue;
     }
     const heading = /^\s*#{1,4}\s+(.*)$/.exec(line);
@@ -118,16 +141,26 @@ export function parseBlocks(text: string): Block[] {
   return blocks;
 }
 
-export type Inline = { type: "text" | "bold" | "code"; text: string };
+export type Inline = { type: "text" | "bold" | "italic" | "code"; text: string };
 
-/** **bold** and `code` only. The result is plain data that React renders as text, so no markup in an answer can ever be executed. */
+const isWord = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
+
+/**
+ * **bold**, *italic* and `code` only. The result is plain data that React renders as text, so no markup in an answer can ever be
+ * executed. A lone asterisk is only emphasis when it hugs the words (like *this*), never in "2 * 3 = 6" or "5*4".
+ */
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
-  const re = /\*\*([^*\n]+?)\*\*|`([^`\n]+?)`/g;
+  const re = /\*\*([^*\n]+?)\*\*|`([^`\n]+?)`|\*([^*\s][^*\n]*?)\*/g;
   let last = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m[3] !== undefined) {
+      const before = text[m.index - 1];
+      const after = text[m.index + m[0].length];
+      if (isWord(before) || before === "*" || isWord(after) || after === "*" || /\s$/.test(m[3])) { re.lastIndex = m.index + 1; continue; }
+    }
     if (m.index > last) out.push({ type: "text", text: text.slice(last, m.index) });
-    out.push(m[1] !== undefined ? { type: "bold", text: m[1] } : { type: "code", text: m[2] });
+    out.push(m[1] !== undefined ? { type: "bold", text: m[1] } : m[2] !== undefined ? { type: "code", text: m[2] } : { type: "italic", text: m[3] });
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push({ type: "text", text: text.slice(last) });
