@@ -63,7 +63,7 @@ function FabInner() {
         onClick={() => setOpen((o) => !o)}
         onPointerEnter={() => { void prefetchChatThread(queryClient); }}      // the conversation is loading by the time it is clicked
         onFocus={() => { void prefetchChatThread(queryClient); }}
-        className="no-print fixed bottom-5 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-[#00a884] text-white shadow-lg transition-colors hover:bg-[#008f72] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00a884] focus-visible:ring-offset-2"
+        className={`${open ? "" : "advisor-pulse "}no-print fixed bottom-5 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-[#00a884] text-white shadow-lg transition-colors hover:bg-[#008f72] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00a884] focus-visible:ring-offset-2`}
       >
         {open ? <X className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
       </button>

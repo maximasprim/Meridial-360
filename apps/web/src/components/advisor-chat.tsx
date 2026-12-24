@@ -140,10 +140,10 @@ export function AdvisorChat({ variant, onClose, fullPageHref }: { variant: "page
       data-testid="advisor-chat"
     >
       {/* ---- header */}
-      <div className="relative flex shrink-0 items-center gap-3 border-b border-[#d1d7db] bg-[#f0f2f5] px-4 py-2.5">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white" aria-hidden="true"><Sparkles className="h-5 w-5" /></span>
+      <div className={clsx("relative flex shrink-0 items-center border-b border-[#d1d7db] bg-[#f0f2f5]", variant === "modal" ? "gap-2 px-3 py-1.5" : "gap-3 px-4 py-2.5")}>
+        <span className={clsx("flex shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white", variant === "modal" ? "h-8 w-8" : "h-10 w-10")} aria-hidden="true"><Sparkles className={variant === "modal" ? "h-4 w-4" : "h-5 w-5"} /></span>
         <div className="min-w-0 flex-1">
-          <p className={clsx("text-[15px] font-medium leading-tight text-[#111b21]", variant === "modal" ? "line-clamp-2" : "truncate")} title={farmName ?? undefined}>{farmName ?? "Farm advisor"}</p>
+          <p className={clsx("font-medium leading-tight text-[#111b21]", variant === "modal" ? "line-clamp-2 text-sm" : "truncate text-[15px]")} title={farmName ?? undefined}>{farmName ?? "Farm advisor"}</p>
           <p className="truncate text-xs text-[#667781]">
             {showTyping ? "looking at your records…"
               : farmName ? (variant === "modal" ? "Farm advisor" : "Farm advisor · answers from your records")
@@ -151,10 +151,10 @@ export function AdvisorChat({ variant, onClose, fullPageHref }: { variant: "page
           </p>
         </div>
         {variant === "modal" && fullPageHref && (
-          <Link href={fullPageHref} onClick={onClose} aria-label="Open the full page" title="Open the full page" className="rounded-full p-2 text-[#54656f] hover:bg-black/5"><Maximize2 className="h-[18px] w-[18px]" /></Link>
+          <Link href={fullPageHref} onClick={onClose} aria-label="Open the full page" title="Open the full page" className="rounded-full p-1.5 text-[#54656f] hover:bg-black/5"><Maximize2 className="h-[18px] w-[18px]" /></Link>
         )}
         <div className="relative">
-          <button type="button" aria-label="Chat options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)} className="rounded-full p-2 text-[#54656f] hover:bg-black/5"><MoreVertical className="h-5 w-5" /></button>
+          <button type="button" aria-label="Chat options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)} className={clsx("rounded-full", variant === "modal" ? "p-1.5" : "p-2", "text-[#54656f] hover:bg-black/5")}><MoreVertical className="h-5 w-5" /></button>
           {menuOpen && (
             <div role="menu" className="absolute right-0 top-full z-10 mt-1 w-44 overflow-hidden rounded-md border border-[#d1d7db] bg-white py-1 text-sm shadow-lg">
               <button type="button" role="menuitem" disabled={thread.messages.length === 0 && !pending} onClick={() => { setMenuOpen(false); setConfirmClear(true); }}
@@ -163,7 +163,7 @@ export function AdvisorChat({ variant, onClose, fullPageHref }: { variant: "page
           )}
         </div>
         {variant === "modal" && onClose && (
-          <button type="button" aria-label="Close chat" onClick={onClose} className="rounded-full p-2 text-[#54656f] hover:bg-black/5"><X className="h-5 w-5" /></button>
+          <button type="button" aria-label="Close chat" onClick={onClose} className="rounded-full p-1.5 text-[#54656f] hover:bg-black/5"><X className="h-5 w-5" /></button>
         )}
       </div>
 
